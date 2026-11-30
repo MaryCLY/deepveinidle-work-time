@@ -2,6 +2,7 @@ import {gatheringSkills} from './domain.js';
 import {callRule,requireCapability,tickMilliseconds,validateAdapter} from './adapter.js';
 import {createBatchTimeEstimator} from './batch-time.js';
 import {createBossFeedEstimator} from './boss-feed.js';
+import {createAlchemyEstimator} from './alchemy.js';
 import {gatheringPackCapacity} from './gathering-pack.js';
 
 const checked=value=>{if(!Number.isFinite(value)||value<0||value>Number.MAX_SAFE_INTEGER)throw Error('quantityOverflow');return value;};
@@ -248,7 +249,7 @@ export function createWorkTimeEngine(game={}){
    siteId:task.siteId,resolveCapacity:gatheringCapacity(context,options.environment)});
  }
  return Object.freeze({estimateTaskTime,estimateBatchTime,estimateWorkExpectation,
-  estimateBossFeedRate:createBossFeedEstimator(game),
+  estimateBossFeedRate:createBossFeedEstimator(game),estimateAlchemyTime:createAlchemyEstimator(game),
   workActionSeconds:options=>{const context=resolve(options);return context.skill.level<context.job.levelReq?null:action(context);},
   workQualities:options=>mainQualities(resolve(options),options.environment)});
 }

@@ -202,6 +202,18 @@ test('npm packed package installs offline and calculates without adjacent reposi
    "const {gameFile:bossFile}=await import('data:text/javascript;base64,'+Buffer.from(feedFile.code).toString('base64'));",
    "const feed=createWorkTimeEngine(bossFile).estimateBossFeedRate({character:{skills:{mining:{level:90,speedMultiplier:2}},movement:{strideSpeed:1000,capacity:6}},task:{bossId:0,itemId:1}});",
    "assert.equal(feed.status,'ok');assert.equal(feed.source.sourceVersion,'boss-fixture');assert.ok(Math.abs(feed.secondsPerItem-4.2)<1e-7);",
+   "const alchemySource=`export const tickMs=600,alchemyFeatures={alchemy:true},alchemyConfig={maxPerTick:200,productLevel:{house:1,boss:15,enhance:30}};",
+   "export const alchemyJobId=()=>41,alchemyOutputItem=()=>771,alchemyInputLevel=()=>1,alchemyBaseProgress=()=>400;",
+   "export const alchemyYield=()=>1250,alchemyBossYield=()=>1250,alchemyBossSpeed=()=>1;",
+   "export const baseItemId=id=>id,itemTier=()=>0,item=id=>({id,stackable:id===771});",
+   "export const world={sites:[{id:10,x:4,y:0,jobIds:[41]}],bankById:new Map([[1,{id:1,x:0,y:0}]])};",
+   "export const siteEntrance=(world,x,y)=>({x:x===0?1:x-1,y}),walkPath=(world,x,y,targetX)=>Array.from({length:Math.abs(targetX-x)});`;",
+   "const alchemyFile=compileGameFile(alchemySource,{sourceVersion:'alchemy-fixture'});",
+   "const {gameFile:alchemyGame}=await import('data:text/javascript;base64,'+Buffer.from(alchemyFile.code).toString('base64'));",
+   "const dissolve=createWorkTimeEngine(alchemyGame).estimateAlchemyTime({character:{skills:{alchemy:{level:1,progressPerTick:200,dissolveSpeedMultiplier:1}},movement:{strideSpeed:1000,capacity:3}},task:{product:'house',itemId:18,count:2}});",
+   "assert.equal(dissolve.status,'ok');assert.equal(dissolve.source.sourceVersion,'alchemy-fixture');assert.equal(dissolve.batches,1);",
+   "assert.ok(Math.abs(dissolve.workSeconds-2.4)<1e-7);assert.ok(Math.abs(dissolve.seconds-11.4)<1e-7);",
+   "assert.equal(dissolve.quantity,2);assert.deepEqual(dissolve.materials,{18:2});assert.deepEqual(dissolve.products,{771:2});",
    "console.log('isolated-consumer-ok');"
   ].join('\n');
   await fs.writeFile(path.join(consumer,'check.mjs'),script);

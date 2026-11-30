@@ -27,6 +27,8 @@ gameFile必要能力按功能提供：tickMs、recipes、upgradeRecipes、items/
 
 `character.movement={strideSpeed,capacity}` 提供最终移动值和背包格数，用于保留产物的物流和首领补料。移动值 1000 表示每 Tick 一格，与游戏 `stride` 同单位。投喂时 `capacity` 为补料时可供目标物品使用的格数。
 
+炼金溶解读取 `character.skills.alchemy` 的 `level`、`progressPerTick` 和 `dissolveSpeedMultiplier`。`progressPerTick` 是游戏角色每 Tick 的最终整数进度，包含等级、快速天赋和制造精通。`dissolveSpeedMultiplier` 是等级、实验室和烧瓶共同作用后的通用溶解倍率。引擎按选中的精华加上专用倍率并计算每件原料的进度阈值。炼金的 `movement.capacity` 是空包可用格数，精华预留的格数由引擎扣除。
+
 `environment={tick,worldRarityBonus}`：品质涉及游戏热度/世界增益时显式提供；worldRarityBonus为小数。未使用功能不要求相关属性；必要字段缺失明确错误，不填默认0/1掩盖未知。
 
 ## 任务与公共API

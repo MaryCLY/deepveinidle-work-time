@@ -11,6 +11,7 @@
 - `src/batch-time.js`：共享 v3 路径／容量／相位。新入口注入最终 movement 解析；内部旧规则路径保留原移动计算，用于回归对照。
 - `src/gathering-pack.js`：计算采集的期望装包格数和每批有效尝试次数。
 - `src/boss-feed.js`：投喂分段规则、首领补料路线、稳定循环速率及分项结果。
+- `src/alchemy.js`：炼金溶解进度、基础精华产量，以及取料和回仓的分项耗时。
 - `src/rule-engine.js`、`src/work-expectation.js`：内部0.1参考路径，不另增公开兼容入口。
 - `src/domain.js`：冻结的采集技能／工具槽位。
 
@@ -55,3 +56,15 @@ npm 包白名单仅 src、README、LICENSE及自动包含的 package.json。MIT 
 构建入口可从语义化导出或经核对的压缩符号提取 `bosses`、`bossUnlockLevel`、`bossFeedRecipe`、`bossFeedParts`、`bossUsesFarmingSpeed`、五个首领的 `boss*Layout`，以及现有的物品编码、步行和地图能力。投喂能力按需提取，普通配方可独立使用。耗时模型与工具页的贡献、经验、行情和百箱成本相互独立。
 
 见[投喂离线回放与测试服标称](boss-feed-verification.md)。
+
+## 炼金溶解
+
+`estimateAlchemyTime({character, task: {product, itemId, count, siteId?}})` 对单种原料和指定投料件数建模。`product` 为 `house`、`boss` 或 `enhance`。原料使用游戏编码后的物品 ID。角色提供炼金最终等级、整数 `progressPerTick`、通用 `dissolveSpeedMultiplier` 和最终 `movement`。通用溶解倍率已经包含等级、实验室和烧瓶，首领精华专用倍率由游戏规则提供。每 Tick 的进度及物品阈值各自取整。
+
+主城仓库以空包开工，主产物为精华预留一格。可堆叠原料占一格并一次取足，非堆叠原料按余下格数分批。每批至少经历一个溶解 Tick，超出已消耗阈值的进度保留到下一批。每 Tick 完成件数有原生上限。角色属性在估算期间固定，溶解进度和精华余量从零起算。基础精华按原生千分量累计后向下取整，随机纯净精华和宠物在首版产量口径之外。
+
+路线与普通工作共享主城仓库、代表入口及分段步行取整。游戏会按角色选择并列的炼金锅入口，实际路径可能与代表路线不同。炼金沿客户端按原料条目限量的流程计时，原料耗尽后最后一趟回仓入库并确认完成。仓库假设原料可用、存储空间充足。`workSeconds` 按背包实际分批计，`overheadSeconds` 含取料、往返、阶段切换和最终入库。`quantity` 是基础精华入库件数，`materials`、`products` 按编码 ID 汇总。已算出的取料趟数由 `batches` 返回。
+
+状态为 `ok`、`alchemyDisabled`、`ineligibleItem`、`levelTooLow`、`unreachable` 或 `unknownTime`。背包无法取料时返回 `unreachable`。缺少背包格数时保留耗材和基础产量。格数已知但缺少移动速度或有效路线时，还会返回工作耗时和趟数。格式错误的任务或角色炼金属性抛错。炼金游戏能力按需提取和校验，旧游戏文件仍可计算其他任务。来源 `source` 由编译游戏文件提供。
+
+见[炼金离线回放](alchemy-verification.md)。

@@ -16,6 +16,12 @@
 
 保留产物的无材料采矿、钓鱼和伐木需要采集掉落规则。已提取源码可直接使用语义化导出，压缩快照通过 `symbols` 提供对应符号。正式服 1.0.1227 的完整映射见[原生回放共用模块](../scripts/native-replay.mjs)。
 
+## 炼金声明
+
+炼金声明有语义化导出或 `symbols` 显式映射时才尝试提取。正式服 1.0.1231 的 `index-CPPQ2U3-.js` 可使用原生回放脚本中 `workModelSymbols1231` 的完整映射。调用方加载可信原始源码，把该映射传给 `compileGameFile` 的 `symbols` 选项。该资源的 SHA-256 为 `d7df4b5764ea6cde2817d8f9be6e5102036cf9ceb20247654f9bf6528eb09bae`。 [原生回放脚本](../scripts/sample-alchemy-work-time.mjs) [正式服客户端](https://deepveinidle.com/assets/index-CPPQ2U3-.js)
+
+炼金能力包括启用开关 `alchemyFeatures`、规则配置 `alchemyConfig`、动作与精华物品映射 `alchemyJobId`、`alchemyOutputItem`、原料等级与基础进度 `alchemyInputLevel`、`alchemyBaseProgress`，以及 `alchemyYield`、`alchemyBossYield`、`alchemyBossSpeed`。各项沿用独立诊断。新版压缩符号应按对应源码核对。
+
 ## 生活 Boss 声明
 
 投喂能力有语义化导出或 `symbols` 显式映射时才尝试提取。以下示例对应正式服 1.0.4915 的 `index-szBaIgSm.js`，SHA-256 为 `7fdb0dbe3a5aa0bda15768e45c55a5f064508b5259e1b6f44c0cb5e271b3272c`。将 `source` 替换为调用方加载的可信源码。部署改变符号后以新源码核对映射。 [正式服客户端](https://deepveinidle.com/assets/index-szBaIgSm.js)

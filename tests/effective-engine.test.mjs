@@ -548,3 +548,107 @@ test('legacy extra state cannot bypass required speed or make zero speed reachab
  const result=engine.estimateTaskTime({character:character({level:1,zeroExperience:true,speedMultiplier:0}),task:task()});
  assert.equal(result.status,'unreachable');assert.equal(result.seconds,null);
 });
+
+function alchemyGame(patch={}){
+ const bank={id:1,x:0,y:0},pot={id:7,x:4,y:0,jobIds:[605,606,607]};
+ return game({
+  alchemyFeatures:{alchemy:true},alchemyConfig:{productLevel:{house:1,boss:15,enhance:30},maxPerTick:200},
+  alchemyJobId:product=>({house:605,boss:606,enhance:607})[product],
+  alchemyOutputItem:product=>({house:775,boss:778,enhance:764})[product],
+  alchemyInputLevel:id=>id===3?85:1,alchemyBaseProgress:()=>710,
+  alchemyYield:(_product,id)=>id===99?0:id>=1000?1600:800,
+  alchemyBossYield:(level,id)=>id===2?0:level>=120?2500:1500,
+  alchemyBossSpeed:level=>level>=120?2:1,
+  item:id=>({stackable:id%1000===2}),
+  world:{sites:[pot],bankById:new Map([[1,bank]]),siteById:new Map([[7,pot]])},
+  siteEntrance:(_world,x,y,_actor,from)=>({x:!from||from.x>x?x+1:x-1,y}),
+  walkPath:(_world,x,_y,target)=>Array.from({length:Math.abs(target-x)}),
+  source:{sourceVersion:'alchemy-fixture'},...patch,
+ });
+}
+
+function alchemyOptions(taskPatch={},skillPatch={},movement={capacity:28,strideSpeed:1000}){
+ return {character:{skills:{alchemy:{level:110,progressPerTick:1545,dissolveSpeedMultiplier:2,...skillPatch}},movement},
+  task:{product:'house',itemId:1,count:28,...taskPatch}};
+}
+
+test('alchemy reserves an output slot, banks the final batch and retains progress between batches',()=>{
+ const engine=createWorkTimeEngine(alchemyGame());
+ for(const [count,batches,workTicks,overheadTicks,quantity] of [[1,1,1,15,0],[27,1,7,15,21],[28,2,8,27,22],[54,2,13,27,43]]){
+  const result=engine.estimateAlchemyTime(alchemyOptions({count}));
+  assert.equal(result.status,'ok');
+  assert.equal(result.batches,batches);
+  assert.equal(result.bankId,1);assert.equal(result.siteId,7);
+  close(result.workSeconds,workTicks*.6);
+  close(result.overheadSeconds,overheadTicks*.6);
+  close(result.seconds,(workTicks+overheadTicks)*.6);
+  assert.equal(result.quantity,quantity);
+  assert.deepEqual(result.materials,{1:count});
+  assert.deepEqual(result.products,quantity?{775:quantity}:{});
+  assert.equal(result.source.sourceVersion,'alchemy-fixture');
+ }
+});
+
+test('alchemy takes a full stack of one encoded input and caps work processed per tick',()=>{
+ const engine=createWorkTimeEngine(alchemyGame({
+  alchemyConfig:{productLevel:{house:1,boss:15,enhance:30},maxPerTick:3},alchemyBaseProgress:()=>2,
+ }));
+ const result=engine.estimateAlchemyTime(alchemyOptions({product:'enhance',itemId:1002,count:10},{}, {capacity:2,strideSpeed:1000}));
+ assert.equal(result.batches,1);
+ close(result.workSeconds,2.4);
+ assert.deepEqual(result.materials,{1002:10});assert.deepEqual(result.products,{764:16});
+ const huge=engine.estimateAlchemyTime(alchemyOptions({itemId:1002,count:900719925474099},{},{capacity:2,strideSpeed:1000}));
+ assert.equal(huge.quantity,1441151880758558);
+ assert.equal(huge.batches,1);
+ assert.equal(huge.workSeconds,300239975158033*.6);
+});
+
+test('alchemy uses boss-specific speed and rounds the item threshold before advancing ticks',()=>{
+ const engine=createWorkTimeEngine(alchemyGame());
+ const result=engine.estimateAlchemyTime(alchemyOptions({product:'boss',count:1},{level:120,progressPerTick:177}));
+ assert.equal(result.status,'ok');
+ close(result.workSeconds,1.2);
+ assert.deepEqual(result.products,{778:2});
+ const blocked=engine.estimateAlchemyTime(alchemyOptions({product:'boss',itemId:2}));
+ assert.equal(blocked.status,'ineligibleItem');
+});
+
+test('alchemy distinguishes disabled features, product and input levels, and malformed tasks',()=>{
+ const engine=createWorkTimeEngine(alchemyGame());
+ assert.equal(engine.estimateAlchemyTime(alchemyOptions({product:'boss'},{level:14})).reason,'productLevel');
+ assert.equal(engine.estimateAlchemyTime(alchemyOptions({itemId:3},{level:84})).reason,'inputLevel');
+ assert.equal(engine.estimateAlchemyTime(alchemyOptions({itemId:99})).status,'ineligibleItem');
+ const disabled=createWorkTimeEngine({alchemyFeatures:{alchemy:false}});
+ assert.equal(disabled.estimateAlchemyTime(alchemyOptions()).status,'alchemyDisabled');
+ assert.throws(()=>createWorkTimeEngine(game()).estimateAlchemyTime(alchemyOptions()),/invalidGameAdapter.*alchemyFeatures/);
+ for(const patch of [{product:'toString'},{count:0},{count:1.5},{itemId:-1},{siteId:'7'}]){
+  assert.throws(()=>engine.estimateAlchemyTime(alchemyOptions(patch)),/invalid(WorkConfiguration|Quantity)/);
+ }
+ for(const patch of [{level:0},{progressPerTick:1.1},{dissolveSpeedMultiplier:0}]){
+  assert.throws(()=>engine.estimateAlchemyTime(alchemyOptions({},patch)),/invalidWorkConfiguration/);
+ }
+});
+
+test('alchemy preserves independent results when movement is missing or the site is unreachable',()=>{
+ const engine=createWorkTimeEngine(alchemyGame());
+ for(const [taskPatch,movement] of [[{siteId:999},{capacity:28,strideSpeed:1000}],[{},{capacity:28}]]){
+  const result=engine.estimateAlchemyTime(alchemyOptions(taskPatch,{},movement));
+  assert.equal(result.status,'unknownTime');assert.equal(result.seconds,null);assert.equal(result.overheadSeconds,null);
+  close(result.workSeconds,4.8);assert.equal(result.quantity,22);
+ }
+ const missing=engine.estimateAlchemyTime(alchemyOptions({}, {}, {strideSpeed:1000}));
+ assert.equal(missing.status,'unknownTime');assert.equal(missing.workSeconds,null);assert.equal(missing.quantity,22);
+ const full=engine.estimateAlchemyTime(alchemyOptions({itemId:1002},{},{capacity:1,strideSpeed:1000}));
+ assert.equal(full.status,'unreachable');assert.equal(full.seconds,null);
+});
+
+test('alchemy preserves work and yield when a route-only game capability is missing',()=>{
+ for(const capability of ['alchemyJobId','walkPath']){
+  const engine=createWorkTimeEngine(alchemyGame({[capability]:undefined}));
+  const result=engine.estimateAlchemyTime(alchemyOptions());
+  assert.equal(result.status,'unknownTime');assert.equal(result.reason,'workLocation');
+  assert.equal(result.capability,capability);
+  assert.equal(result.seconds,null);
+  close(result.workSeconds,4.8);assert.equal(result.quantity,22);
+ }
+});

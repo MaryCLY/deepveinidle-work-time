@@ -8,16 +8,15 @@ import {callRule,requireCapability,tickMilliseconds} from './adapter.js';
 export const batchTimeModel=Object.freeze({sourceVersion:'1.0.1214',version:3,
  initialCraftTicks:5,initialGatherTicks:2,turnoverTicks:6,finishTicks:2,walkStartTicks:1});
 const exactTripLimit=128;
-export function createBatchTimeEstimator(game,{resolveMovement}={}){
-const routes=new Map(),siteRoutes=new Map();
 const checked=value=>{if(!Number.isFinite(value)||value<0||value>Number.MAX_SAFE_INTEGER)throw Error('quantityOverflow');return value;};
-const unknown=(workSeconds,reason)=>({status:'unknownTime',seconds:null,workSeconds,overheadSeconds:null,batches:null,reason,sourceVersion:batchTimeModel.sourceVersion});
+
+export function createWorkRouteResolver(game,feature='estimateBatchTime.route'){
+const routes=new Map(),siteRoutes=new Map();
 
 function routeLeg(from,target){
  // pN keeps the current tile when it already borders the destination. Otherwise
  // Ht chooses by Chebyshev proximity before k1 finds the actual walkable path.
  if(Math.abs(from.x-target.x)<=1&&Math.abs(from.y-target.y)<=1)return {point:from,distance:0};
- const feature='estimateBatchTime.route';
  const point=callRule(game,'siteEntrance',feature,game.world,target.x,target.y,0,from);if(!point)return null;
  if(!Number.isSafeInteger(point.x)||!Number.isSafeInteger(point.y)||Math.abs(point.x-target.x)>1||Math.abs(point.y-target.y)>1)throw Error('invalidResult');
  const path=callRule(game,'walkPath',feature,game.world,from.x,from.y,point.x,point.y);
@@ -52,7 +51,7 @@ function siteRoute(site,bank,origin){
 }
 
 function workRoute(jobId,siteId){
- const feature='estimateBatchTime.route',world=game.world;
+ const world=game.world;
  let candidates;
  if(siteId!==undefined){
   if(!Number.isSafeInteger(siteId))return null;
@@ -89,7 +88,10 @@ function workRoute(jobId,siteId){
  routes.set(cacheKey,best);return best;
 }
 
-function walking(route,batches,strideSpeed){
+return workRoute;
+}
+
+export function walkBatchRoute(route,batches,strideSpeed){
  // La resets stride on each new path; rounding the entire route would carry a
  // remainder across legs that Vko discards when the character arrives.
  const ticks=distance=>Math.ceil(distance*1000/strideSpeed);
@@ -102,11 +104,15 @@ function walking(route,batches,strideSpeed){
  return {walkTicks:ticks(route.distance),returnWalkTicks:ticks(route.returnDistance),totalWalkTicks:total('walk'),walkStarts:total('starts')};
 }
 
+export function createBatchTimeEstimator(game,{resolveMovement}={}){
+const workRoute=createWorkRouteResolver(game);
+const unknown=(workSeconds,reason)=>({status:'unknownTime',seconds:null,workSeconds,overheadSeconds:null,batches:null,reason,sourceVersion:batchTimeModel.sourceVersion});
+
 function walkingAtMeanTrips(route,strideSpeed,batches){
  const whole=Math.floor(batches);
- const walks=walking(route,whole,strideSpeed),fraction=batches-whole;
+ const walks=walkBatchRoute(route,whole,strideSpeed),fraction=batches-whole;
  if(fraction>0){
-  const next=walking(route,whole+1,strideSpeed);
+  const next=walkBatchRoute(route,whole+1,strideSpeed);
   walks.totalWalkTicks+=fraction*(next.totalWalkTicks-walks.totalWalkTicks);
   walks.walkStarts+=fraction*(next.walkStarts-walks.walkStarts);
  }
@@ -114,10 +120,10 @@ function walkingAtMeanTrips(route,strideSpeed,batches){
 }
 
 function batchWalks(route,strideSpeed,attempts,capacity){
- if(capacity===Infinity)return {...walking(route,1,strideSpeed),batches:1};
+ if(capacity===Infinity)return {...walkBatchRoute(route,1,strideSpeed),batches:1};
  const smaller=Math.floor(capacity),larger=Math.ceil(capacity);
  const minTrips=Math.ceil(attempts/larger),maxTrips=Math.ceil(attempts/smaller);
- if(minTrips===maxTrips)return {...walking(route,minTrips,strideSpeed),batches:minTrips};
+ if(minTrips===maxTrips)return {...walkBatchRoute(route,minTrips,strideSpeed),batches:minTrips};
  const shortChance=larger-capacity,longChance=1-shortChance;
  if(maxTrips>exactTripLimit){
   // The stationary number of unused attempts in the last trip is
@@ -137,7 +143,7 @@ function batchWalks(route,strideSpeed,attempts,capacity){
  // binomial probabilities in place to avoid subtracting nearly equal CDFs.
  const mass=new Float64Array(maxTrips);
  mass[0]=1;
- const first=walking(route,minTrips,strideSpeed);
+ const first=walkBatchRoute(route,minTrips,strideSpeed);
  let previous=first,batches=minTrips,totalWalkTicks=first.totalWalkTicks,walkStarts=first.walkStarts;
  const spareOnLongestTrips=(larger-attempts%larger)%larger;
  for(let k=1;k<maxTrips;k++){
@@ -150,7 +156,7 @@ function batchWalks(route,strideSpeed,attempts,capacity){
   for(let short=spare+1;short<=k;short++)needNext+=mass[short];
   if(needNext===0)break;
   batches+=needNext;
-  const next=walking(route,k+1,strideSpeed);
+  const next=walkBatchRoute(route,k+1,strideSpeed);
   totalWalkTicks+=needNext*(next.totalWalkTicks-previous.totalWalkTicks);
   walkStarts+=needNext*(next.walkStarts-previous.walkStarts);
   previous=next;

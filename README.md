@@ -1,6 +1,6 @@
 # DeepVeinIdle Work Time
 
-`@dvi-lab/work-time` 根据角色最终属性、游戏文件和任务目标，估算采集、制造、偷窃和升级的耗时、材料消耗与产量。使用 ESM，构建需要 Node.js 20.9+。
+`@dvi-lab/work-time` 根据角色最终属性、游戏文件和任务目标，估算采集、制造、偷窃、升级和炼金溶解的耗时、材料消耗与产量。使用 ESM，构建需要 Node.js 20.9+。
 
 ## 安装
 
@@ -83,6 +83,24 @@ const result = engine.estimateTaskTime({
 
 用 `status` 判断 `ok`、`levelTooLow`、`unreachable` 或 `unknownTime`。缺少物流数据时，总耗时为 `null`，已知工作耗时仍由 `workSeconds` 返回。
 
+## 炼金溶解
+
+`estimateAlchemyTime` 自 v0.5.0 起提供。
+
+```js
+const result = engine.estimateAlchemyTime({
+  character: {
+    skills: {alchemy: {level: 110, progressPerTick: 1545, dissolveSpeedMultiplier: 2}},
+    movement: {strideSpeed: 1000, capacity: 28},
+  },
+  task: {product: 'house', itemId: 1, count: 28},
+});
+```
+
+`product` 取 `'house'`、`'boss'` 或 `'enhance'`，分别对应家园、首领和强化精华。`itemId` 使用完整物品 ID（含品质），`count` 为单种原料的投料件数。`progressPerTick` 是角色每 Tick 获得的整数溶解进度。`dissolveSpeedMultiplier` 使用等级、实验室和烧瓶生效后的通用溶解速度倍率。引擎另算首领精华专用加速。
+
+结果包括 `seconds`、`workSeconds`、`overheadSeconds`、`batches`、耗材 `materials` 和基础精华 `quantity`、`products`。按角色属性固定、主城仓库有充足的可用原料和储存空间、空包出发、零溶解进度和精华余量估算。默认选择靠近主城仓库的炼金锅，也可用 `task.siteId` 指定。总耗时包含取料、往返和最终入库。其他结果状态见[炼金设计](https://github.com/MaryCLY/deepveinidle-work-time/blob/main/docs/design.md#炼金溶解)。构建时按[炼金声明](https://github.com/MaryCLY/deepveinidle-work-time/blob/main/docs/game-file-check.md#炼金声明)映射当前快照。
+
 ## 生活 Boss 投喂
 
 `engine.estimateBossFeedRate({character, task: {bossId, itemId}})` 估算持续投喂一件物品的平均耗时。`itemId` 包含品质编码。使用该投喂技能对应的最终等级、`speedMultiplier` 和 `movement`。`movement.capacity` 是取料时可用于该物品的有效格数。
@@ -105,7 +123,7 @@ npm pack --ignore-scripts
 
 ### 原生过程回放
 
-在 work-time 仓库安装开发所需依赖后，把原始游戏 JavaScript 快照作为第一个参数传入。脚本离线运行，根据 SHA-256 选择已核对的原生符号，目前支持 1.0.1227。使用 `--help` 查看各脚本的采样参数。
+在 work-time 仓库安装开发所需依赖后，把原始游戏 JavaScript 快照作为第一个参数传入。脚本离线运行，根据 SHA-256 选择已核对的原生符号。采集、制造和投喂使用 1.0.1227，炼金使用 1.0.1231。使用 `--help` 查看各脚本的采样参数。
 
 #### 原生采集回放
 
@@ -131,5 +149,13 @@ node scripts/sample-boss-feed-work-time.mjs /path/to/game-snapshot.js
 ```
 
 投喂回放使用合成首领阶段和单种补给，分别核对纯投喂与稳定补料的秒/件。默认结果为 `.test-artifacts/boss-feed-native/trials.json`。
+
+#### 原生炼金回放
+
+```sh
+node scripts/sample-alchemy-work-time.mjs /path/to/game-snapshot.js
+```
+
+炼金回放使用正式服 1.0.1231 的快照，分别核对取料批次、纯溶解耗时、回仓总耗时和入库精华。默认结果为 `.test-artifacts/alchemy-native/trials.json`。见[炼金验证记录](https://github.com/MaryCLY/deepveinidle-work-time/blob/main/docs/alchemy-verification.md)。
 
 本包代码采用 [MIT](LICENSE)。游戏资源的权利与来源见 [NOTICE](https://github.com/MaryCLY/deepveinidle-work-time/blob/v0.4.0/NOTICE.md)。

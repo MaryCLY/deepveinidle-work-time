@@ -154,6 +154,46 @@ test('an unavailable gathering drop declaration preserves the other selected cap
  assert.equal(Object.hasOwn(gameFile,'dungeonKeyChance'),false);
 });
 
+test('alchemy declarations compile from semantic exports or explicit mappings',async()=>{
+ const source=`export const tickMs=600;
+ const te={alchemy:true};
+ const qe={maxPerTick:200,productLevel:{house:1,boss:15,enhance:30}};
+ const boss={jobId:41,itemId:771};
+ const WZ=product=>product==='boss'?boss.jobId:0;
+ const hDo=product=>product==='boss'?boss.itemId:0;
+ const aE=id=>id===18?10:0;
+ const Vto=id=>id===18?400:0;
+ const _H=(product,id)=>product==='house'&&id===18?1250:0;
+ const eDo=(level,id)=>level>=15&&id===18?2000:0;
+ const xse=level=>level>=70?2:1;`;
+ const symbols={
+  alchemyFeatures:'te',alchemyConfig:'qe',alchemyJobId:'WZ',alchemyOutputItem:'hDo',
+  alchemyInputLevel:'aE',alchemyBaseProgress:'Vto',alchemyYield:'_H',
+  alchemyBossYield:'eDo',alchemyBossSpeed:'xse',
+ };
+ const exports=Object.entries(symbols).map(([feature,symbol])=>`${symbol} as ${feature}`).join(',');
+ const variants=[
+  compiler.compileGameFile(source+`export {${exports}};`),
+  compiler.compileGameFile(source,{symbols}),
+ ];
+ for(const {code,features,diagnostics} of variants){
+  for(const feature of Object.keys(symbols))assert.equal(features[feature],true,JSON.stringify(diagnostics));
+  const {gameFile}=await loadCompiled(code);
+  assert.equal(gameFile.tickMs,600);
+  assert.equal(gameFile.alchemyFeatures.alchemy,true);
+  assert.equal(gameFile.alchemyConfig.maxPerTick,200);
+  assert.equal(gameFile.alchemyJobId('boss'),41);
+  assert.equal(gameFile.alchemyOutputItem('boss'),771);
+  assert.equal(gameFile.alchemyInputLevel(18),10);
+  assert.equal(gameFile.alchemyBaseProgress(18),400);
+  assert.equal(gameFile.alchemyYield('house',18),1250);
+  assert.equal(gameFile.alchemyBossYield(15,18),2000);
+  assert.equal(gameFile.alchemyBossSpeed(70),2);
+ }
+ const {features}=compiler.compileGameFile(source);
+ for(const feature of Object.keys(symbols))assert.equal(Object.hasOwn(features,feature),false);
+});
+
 test('imports, eval and ambient environment dependencies are diagnosed and never loaded',async()=>{
  const source=`import remote from 'not-installed-client';
  export const tickMs=600;
