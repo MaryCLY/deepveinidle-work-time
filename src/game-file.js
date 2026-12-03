@@ -17,6 +17,8 @@ const optionalSymbols=Object.freeze({
  bossColonyLayout:undefined,bossBlightLayout:undefined,bossSiegeLayout:undefined,
  coinItemId:undefined,dungeonKeyTier:undefined,dungeonKeyChance:undefined,
  dungeonKeyBaseTicks:undefined,levelXp:undefined,skillPet:undefined,skillPetChance:undefined,
+ dungeonKeyFragmentId:undefined,dungeonKeyFragmentChance:undefined,dungeonKeyFragmentRarityMultiplier:undefined,
+ workRarityOverflow:undefined,crucibleRecipes:undefined,crucibleLevelReq:undefined,crucibleEssence:undefined,
  alchemyFeatures:undefined,alchemyConfig:undefined,alchemyJobId:undefined,alchemyOutputItem:undefined,
  alchemyInputLevel:undefined,alchemyBaseProgress:undefined,alchemyYield:undefined,alchemyBossYield:undefined,
  alchemyBossSpeed:undefined,

@@ -28,10 +28,12 @@ export function createWorkTimeEngine(game={}){
   if(task.discard!==undefined&&typeof task.discard!=='boolean')throw Error('invalidWorkConfiguration');
   const upgrade=typeof task.jobId==='string'&&/^upgrade-\d+$/.test(task.jobId);
   const capability=upgrade?'upgradeRecipes':'recipes';
-  requireCapability(Array.isArray(game[capability]),'resolveTask',capability);
   const id=upgrade?Number(task.jobId.slice(8)):task.jobId;
+  const crucibleRecipe=!upgrade&&Array.isArray(game.crucibleRecipes)
+   ?game.crucibleRecipes.find(job=>job?.id===id):undefined;
+  if(!crucibleRecipe)requireCapability(Array.isArray(game[capability]),'resolveTask',capability);
   if(!Number.isSafeInteger(id))throw Error('invalidJob');
-  const original=game[capability].find(job=>job?.id===id);
+  const original=crucibleRecipe||game[capability].find(job=>job?.id===id);
   if(!original||typeof original.skill!=='string'||!Number.isSafeInteger(original.levelReq)||original.levelReq<1)throw Error('invalidJob');
   let job=original,input;
   if(upgrade){
@@ -49,7 +51,13 @@ export function createWorkTimeEngine(game={}){
   if(!Number.isSafeInteger(job.output?.qty)||job.output.qty<=0||!Array.isArray(job.inputs))throw Error('invalidJob');
   const skill=character?.skills?.[job.skill];
   if(!Number.isSafeInteger(skill?.level)||skill.level<1)throw Error('invalidWorkConfiguration');
-  return {character,task,tier,job,skill,input};
+  return {character,task,tier,job,skill,input,crucible:Boolean(crucibleRecipe)};
+ }
+ function requiredLevel({job,tier,crucible}){
+  if(!crucible)return job.levelReq;
+  const level=callRule(game,'crucibleLevelReq','resolveTask.crucible',job,tier);
+  if(!Number.isSafeInteger(level)||level<job.levelReq)throw Error('invalidResult');
+  return level;
  }
  function upgradeItems(context){
   const {job,tier}=context,upgrade=job.upgrade,feature='estimateWorkExpectation.upgrade';
@@ -65,6 +73,14 @@ export function createWorkTimeEngine(game={}){
   if(!Array.isArray(extra?.named))throw Error('invalidResult');
   return {input,output:itemId(output),extra:extra.named};
  }
+ function crucibleItems(job,tier){
+  const feature='estimateWorkExpectation.crucible',fragment=job.inputs[0];
+  if(!fragment||!Number.isSafeInteger(fragment.qty)||fragment.qty<=0)throw Error('invalidJob');
+  const essence=callRule(game,'crucibleEssence',feature,tier);
+  if(!Number.isSafeInteger(essence?.qty)||essence.qty<=0)throw Error('invalidResult');
+  const encode=id=>tier===0?itemId(id):callRule(game,'withRarity',feature,itemId(id),tier);
+  return {inputs:[{itemId:encode(fragment.itemId),qty:fragment.qty},essence],output:encode(job.output.itemId)};
+ }
  function mode(task){
   const hasCount=task.count!==undefined,hasQuantity=task.quantity!==undefined;
   if(hasCount===hasQuantity)throw Error('invalidQuantity');
@@ -72,39 +88,61 @@ export function createWorkTimeEngine(game={}){
   else if(!Number.isFinite(task.quantity)||task.quantity<=0||task.quantity>Number.MAX_SAFE_INTEGER)throw Error('invalidQuantity');
   return hasCount;
  }
- function action(context){
-  const {job,skill}=context,feature='workActionSeconds';
+ function levelAdjustedWorkSpeed({job,skill},feature){
   requireCapability(validNumber(game.levelSpeedCoefficient),feature,'levelSpeedCoefficient');
   const factor=1+Math.max(0,skill.level-job.levelReq)*game.levelSpeedCoefficient;
   const speed=job.upgrade?skill.upgradeSpeedMultiplier:skill.speedMultiplier;
   if(!validNumber(speed))throw Error('invalidWorkConfiguration');
+  return speed===0?0:factor*speed;
+ }
+ function rawWorkRate(job,speed){
+  if(!Number.isFinite(job.baseTicks)||job.baseTicks<=0)throw Error('invalidJob');
+  return speed/job.baseTicks;
+ }
+ function action(context){
+  const {job}=context,feature='workActionSeconds';
+  const speed=levelAdjustedWorkSpeed(context,feature);
   if(speed===0)return null;
   if(job.upgrade){
    const base=callRule(game,'upgradeBaseTicks',feature,job.upgrade);
    if(!Number.isSafeInteger(base)||base<1)throw Error('invalidResult');
-   return checked(Math.max(1,Math.round(base/(factor*speed)))*tickMilliseconds(game,feature)/1000);
+   return checked(Math.max(1,Math.round(base/speed))*tickMilliseconds(game,feature)/1000);
   }
-  if(!Number.isFinite(job.baseTicks)||job.baseTicks<=0)throw Error('invalidJob');
-  const chance=Math.min(1,factor*speed/job.baseTicks);
+  const chance=Math.min(1,rawWorkRate(job,speed));
   return checked(tickMilliseconds(game,feature)/1000/chance);
  }
- function rarityMultiplier(context,environment,feature){
+ function rarityMultiplier(context,environment,feature,overflowBonus=0){
   const {skill,job}=context;
   if(!validNumber(skill.luck)||!validNumber(skill.rareFindBonus)||!Number.isSafeInteger(environment?.tick)||environment.tick<0
    ||!validNumber(environment.worldRarityBonus))throw Error('invalidWorkConfiguration');
   const hot=callRule(game,'hotRarityMultiplier',feature,environment.tick,job.skill);
   if(!validNumber(hot))throw Error('invalidResult');
-  const multiplier=(1+skill.luck)*(1+skill.rareFindBonus+environment.worldRarityBonus+hot-1);
+  const multiplier=(1+skill.luck)*(1+skill.rareFindBonus+environment.worldRarityBonus+hot-1+overflowBonus);
   if(!validNumber(multiplier))throw Error('invalidResult');
   return multiplier;
  }
- function rarity(context,environment){
-  const feature='workQualities',keys=['uncommon','rare','epic','legendary'],thresholds=game.rarityThresholds;
+ function rarityThresholds(feature){
+  const keys=['uncommon','rare','epic','legendary'],thresholds=game.rarityThresholds;
   requireCapability(keys.every((key,index)=>Number.isFinite(thresholds?.[key])&&thresholds[key]>=0&&thresholds[key]<=1
    &&(index===0||thresholds[key]<=thresholds[keys[index-1]])),feature,'rarityThresholds');
-  const multiplier=rarityMultiplier(context,environment,feature);
-  const cumulative=keys.map(key=>Math.min(1,thresholds[key]*multiplier));
-  return [1-cumulative[0],cumulative[0]-cumulative[1],cumulative[1]-cumulative[2],cumulative[2]-cumulative[3],cumulative[3]];
+  return keys.map(key=>thresholds[key]);
+ }
+ function rarityDistribution(thresholds,multiplier){
+  const [uncommon,rare,epic,legendary]=thresholds.map(threshold=>Math.min(1,threshold*multiplier));
+  return [1-uncommon,uncommon-rare,rare-epic,epic-legendary,legendary];
+ }
+ function usesKeyFragments(){
+  return game.dungeonKeyFragmentId!==undefined||game.dungeonKeyFragmentChance!==undefined
+   ||game.dungeonKeyFragmentRarityMultiplier!==undefined;
+ }
+ function rarity(context,environment){
+  const {job}=context,feature='workQualities',thresholds=rarityThresholds(feature);
+  let overflowBonus=0;
+  if(job.inputs.length===0&&(game.workRarityOverflow!==undefined||usesKeyFragments())){
+   const over=rawWorkRate(job,levelAdjustedWorkSpeed(context,feature))-1;
+   if(over>0)overflowBonus=probability(callRule(game,'workRarityOverflow',feature,over));
+  }
+  return rarityDistribution(thresholds,rarityMultiplier(context,environment,feature,overflowBonus));
  }
  function supports(id,feature){
   const result=callRule(game,'itemSupportsRarity',feature,id);
@@ -133,6 +171,38 @@ export function createWorkTimeEngine(game={}){
  function singleItemRoll(id,chance){
   return {outcomes:[{id:itemId(id),probability:1}],units:1,chance};
  }
+ function dungeonKeyBaseTicks({job,skill},feature){
+  const xp=callRule(game,'levelXp',feature,skill.level);
+  if(!validNumber(xp))throw Error('invalidResult');
+  const baseTicks=callRule(game,'dungeonKeyBaseTicks',feature,job,xp);
+  if(!validNumber(baseTicks)||baseTicks===0)throw Error('invalidResult');
+  return baseTicks;
+ }
+ function dungeonKeyRolls(context,environment,feature){
+  const {job,skill}=context;
+  if(usesKeyFragments()){
+   const fragmentId=game.dungeonKeyFragmentId;
+   requireCapability(Number.isSafeInteger(fragmentId)&&fragmentId>=0,feature,'dungeonKeyFragmentId');
+   const baseTicks=dungeonKeyBaseTicks(context,feature);
+   const multiplier=rarityMultiplier(context,environment,feature);
+   const chance=probability(callRule(game,'dungeonKeyFragmentChance',feature,baseTicks,multiplier));
+   const fragmentMultiplier=callRule(game,'dungeonKeyFragmentRarityMultiplier',feature,multiplier);
+   if(!validNumber(fragmentMultiplier))throw Error('invalidResult');
+   if(chance===0)return [];
+   const qualities=rarityDistribution(rarityThresholds(feature),fragmentMultiplier);
+   return [{outcomes:qualityOutputs(fragmentId,qualities,feature),units:1,chance:Math.min(1,chance*skill.keyDropMultiplier)}];
+  }
+  const tier=callRule(game,'dungeonKeyTier',feature,job.levelReq);
+  if(!Array.isArray(tier?.finds))throw Error('invalidResult');
+  if(tier.finds.length===0)return [];
+  const baseTicks=dungeonKeyBaseTicks(context,feature);
+  const multiplier=rarityMultiplier(context,environment,feature);
+  return Array.from(tier.finds,find=>{
+   const id=itemId(find?.itemId);
+   const chance=probability(callRule(game,'dungeonKeyChance',feature,find,baseTicks,multiplier));
+   return singleItemRoll(id,Math.min(1,chance*skill.keyDropMultiplier));
+  });
+ }
  function successfulGatheringRolls(context,environment){
   const {job,skill}=context,feature='estimateBatchTime.gatheringDrops';
   if(!validNumber(skill.keyDropMultiplier)||skill.keyDropMultiplier<1)throw Error('invalidWorkConfiguration');
@@ -146,21 +216,7 @@ export function createWorkTimeEngine(game={}){
   }
   const pet=callRule(game,'skillPet',feature,job.skill);
   if(pet!=null)rolls.push(singleItemRoll(pet.itemId,probability(callRule(game,'skillPetChance',feature,job.skill))));
-  const tier=callRule(game,'dungeonKeyTier',feature,job.levelReq);
-  if(!Array.isArray(tier?.finds))throw Error('invalidResult');
-  if(tier.finds.length){
-   const xp=callRule(game,'levelXp',feature,skill.level);
-   if(!validNumber(xp))throw Error('invalidResult');
-   const baseTicks=callRule(game,'dungeonKeyBaseTicks',feature,job,xp);
-   if(!validNumber(baseTicks)||baseTicks===0)throw Error('invalidResult');
-   const multiplier=rarityMultiplier(context,environment,feature);
-   for(const find of tier.finds){
-    const id=itemId(find?.itemId);
-    const chance=probability(callRule(game,'dungeonKeyChance',feature,find,baseTicks,multiplier));
-    rolls.push(singleItemRoll(id,Math.min(1,chance*skill.keyDropMultiplier)));
-   }
-  }
-  return rolls;
+  return rolls.concat(dungeonKeyRolls(context,environment,feature));
  }
  function gatheringCapacity(context,environment){
   const {job,task,result}=context;
@@ -184,8 +240,8 @@ export function createWorkTimeEngine(game={}){
   return probability(Math.max(0,rule.chanceAtReq*(1-(skill.level-job.levelReq)/(rule.safeAtLevel-job.levelReq)))*skill.failureMultiplier);
  }
  function expected(options){
-  const context=resolve(options),{job,skill,task,tier}=context,countMode=mode(task);
-  if(skill.level<job.levelReq)return {...context,result:{status:'levelTooLow',seconds:null}};
+  const context=resolve(options),{job,skill,task,tier,crucible}=context,countMode=mode(task);
+  if(skill.level<requiredLevel(context))return {...context,result:{status:'levelTooLow',seconds:null}};
   const actionSeconds=action(context);
   const requested=countMode?null:checked(Math.ceil(task.quantity/job.output.qty)*job.output.qty);
   const unavailable={status:'unreachable',attempts:null,quantity:requested,burn:null,caught:null,quality:null,actionSeconds,waitSeconds:null,materials:null,products:null};
@@ -209,6 +265,10 @@ export function createWorkTimeEngine(game={}){
    const upgraded=upgradeItems(context);
    inputs=[{itemId:upgraded.input,qty:1},...upgraded.extra];
    add(products,upgraded.output,attempts);
+  }else if(crucible){
+   const items=crucibleItems(job,tier);
+   inputs=items.inputs;
+   add(products,items.output,checked(attempts*job.output.qty));
   }else{
    inputs=callRule(game,'recipeInputs','estimateWorkExpectation.materials',job,tier);
    if(gatheringSkills.includes(job.skill)){
@@ -234,22 +294,22 @@ export function createWorkTimeEngine(game={}){
  }
  function estimateWorkExpectation(options){return expected(options).result;}
  function estimateTaskTime(options){
-  const context=expected(options),{result,job,tier,task,character}=context;
+  const context=expected(options),{result,job,tier,task,character,crucible}=context;
   if(result.status!=='ok')return {...result,seconds:null};
   return {...result,...batchTime({job,tier,count:result.attempts,player:character,actionSeconds:result.actionSeconds+result.waitSeconds,
-   discard:task.discard??false,siteId:task.siteId,resolveCapacity:gatheringCapacity(context,options.environment)})};
+   discard:task.discard??false,siteId:task.siteId,crucible,resolveCapacity:gatheringCapacity(context,options.environment)})};
  }
  function estimateBatchTime(options){
-  const context=resolve(options),{job,tier,skill,task,character}=context;
+  const context=resolve(options),{job,tier,skill,task,character,crucible}=context;
   if(!mode(task))throw Error('invalidQuantity: estimateBatchTime requires count');
-  if(skill.level<job.levelReq)return {status:'levelTooLow',seconds:null};
+  if(skill.level<requiredLevel(context))return {status:'levelTooLow',seconds:null};
   const actionSeconds=action(context);
   if(actionSeconds===null)return {status:'unreachable',seconds:null,workSeconds:null,overheadSeconds:null,batches:null,batchCapacity:null};
   return batchTime({job,tier,count:task.count,player:character,actionSeconds,discard:task.discard??false,
-   siteId:task.siteId,resolveCapacity:gatheringCapacity(context,options.environment)});
+   siteId:task.siteId,crucible,resolveCapacity:gatheringCapacity(context,options.environment)});
  }
  return Object.freeze({estimateTaskTime,estimateBatchTime,estimateWorkExpectation,
   estimateBossFeedRate:createBossFeedEstimator(game),estimateAlchemyTime:createAlchemyEstimator(game),
-  workActionSeconds:options=>{const context=resolve(options);return context.skill.level<context.job.levelReq?null:action(context);},
+  workActionSeconds:options=>{const context=resolve(options);return context.skill.level<requiredLevel(context)?null:action(context);},
   workQualities:options=>mainQualities(resolve(options),options.environment)});
 }

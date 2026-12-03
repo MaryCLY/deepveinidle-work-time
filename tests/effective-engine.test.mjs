@@ -267,6 +267,123 @@ test('key rarity uses adjusted base ticks and scales the chance of picking up a 
  assert.equal(none.estimateBatchTime(gatheringOptions(7)).batches,2);
 });
 
+const overflowRarity=over=>Math.min(.05,.03*over);
+
+test('gathering speed overflow changes main and bonus quality while action speed caps at one per tick',()=>{
+ const job={...recipe,plain:false,baseTicks:11,output:{itemId:1,qty:1},bonus:{itemId:8,chance:.5}};
+ const engine=createWorkTimeEngine(gatheringGame({recipes:[job],itemSupportsRarity:()=>true,
+  rarityThresholds:{uncommon:.25,rare:.1,epic:0,legendary:0},bonusMinimumUncommon:()=>true,
+  hotRarityMultiplier:()=>1.25,workRarityOverflow:overflowRarity}));
+ for(const [speedMultiplier,actionSeconds,uncommon,rare] of [
+  [9,.6/.9,.28125,.1875],[10,.6,.28125,.1875],[20,.6,.286875,.19125],[30,.6,.290625,.19375],
+ ]){
+  const options=gatheringOptions(undefined,{skill:{level:30,speedMultiplier,luck:.25,rareFindBonus:.1},
+   task:{quantity:10,tier:1,discard:true}});
+  options.environment.worldRarityBonus=.15;
+  close(engine.workActionSeconds(options),actionSeconds);
+  close(engine.workQualities(options)[1],uncommon);
+  const result=engine.estimateWorkExpectation(options);
+  close(result.attempts,10/uncommon);
+  close(result.products[1001],10);
+  close(result.products[2001],10/uncommon*rare);
+  close(result.products[1008],10/uncommon*.5*(1-rare));
+  close(result.products[2008],10/uncommon*.5*rare);
+ }
+});
+
+test('gathering speed overflow changes occupied slots when qualities differ in stackability',()=>{
+ const job={...recipe,plain:false,output:{itemId:1,qty:1}};
+ const engine=createWorkTimeEngine(gatheringGame({recipes:[job],itemSupportsRarity:()=>true,
+  rarityThresholds:{uncommon:20/21,rare:0,epic:0,legendary:0},workRarityOverflow:overflowRarity}));
+ const options=gatheringOptions(100,{capacity:2,skill:{speedMultiplier:15}});
+ assert.equal(engine.estimateTaskTime(options).batchCapacity,null);
+ assert.equal(engine.estimateBatchTime(options).batches,1);
+ options.character.skills.mining.speedMultiplier=5;
+ assert.ok(engine.estimateBatchTime(options).batches>1);
+});
+
+test('fixed plain outputs and jobs with ingredients keep their quality rules at capped speed',()=>{
+ const ordinary={...recipe,plain:false,output:{itemId:1,qty:1},bonus:{itemId:8,chance:1}};
+ const plain={...ordinary,plain:true};
+ const withInputs={...ordinary,inputs:[{itemId:7,qty:1}]};
+ const adapter={itemSupportsRarity:()=>true,rarityThresholds:{uncommon:.25,rare:0,epic:0,legendary:0},
+  bonusMinimumUncommon:()=>false,workRarityOverflow:overflowRarity};
+ const options=gatheringOptions(100,{skill:{speedMultiplier:15},task:{discard:true}});
+ const plainResult=createWorkTimeEngine(gatheringGame({...adapter,recipes:[plain]})).estimateWorkExpectation(options);
+ close(plainResult.products[1],100);
+ close(plainResult.products[1008],26.25);
+ const withInputsResult=createWorkTimeEngine(gatheringGame({...adapter,recipes:[withInputs]})).estimateWorkExpectation(options);
+ assert.deepEqual(withInputsResult.products,{1:75,8:75,1001:25,1008:25});
+});
+
+const fragmentRules={
+ dungeonKeyFragmentId:992,
+ dungeonKeyBaseTicks:(job,xp)=>job.baseTicks/(1+Math.max(0,xp/100-job.levelReq)*.005),
+ dungeonKeyFragmentChance:(baseTicks,rarityMultiplier)=>Math.min(1,baseTicks/120000*Math.sqrt(rarityMultiplier)),
+ dungeonKeyFragmentRarityMultiplier:Math.sqrt,
+ rarityThresholds:{uncommon:.25,rare:0,epic:0,legendary:0},
+ dungeonKeyTier:undefined,
+};
+
+test('fragment-era outputs require the overflow declaration when the raw rate exceeds one',()=>{
+ const job={...recipe,plain:false};
+ const engine=createWorkTimeEngine(gatheringGame({...fragmentRules,recipes:[job],itemSupportsRarity:()=>true}));
+ const options=gatheringOptions(7,{skill:{speedMultiplier:15},task:{discard:true}});
+ close(engine.workActionSeconds(options),.6);
+ assert.throws(()=>engine.workQualities(options),error=>error.capability==='workRarityOverflow');
+ options.character.skills.mining.speedMultiplier=5;
+ assert.deepEqual(engine.workQualities(options),[.75,.25,0,0,0]);
+});
+
+test('qualifying fragments roll once, stack by quality, and use base rarity without speed overflow',()=>{
+ const job={...recipe,baseTicks:26400,output:{itemId:1,qty:1}};
+ const engine=createWorkTimeEngine(gatheringGame({...fragmentRules,recipes:[job],workRarityOverflow:overflowRarity}));
+ const options=gatheringOptions(7,{skill:{level:30,speedMultiplier:60000,luck:1,rareFindBonus:1,keyDropMultiplier:1.25}});
+ const result=engine.estimateTaskTime(options);
+ close(result.batchCapacity,2+36/41);
+ assert.deepEqual(result.products,{1:7});
+ options.character.skills.mining.speedMultiplier=1;
+ close(engine.estimateBatchTime(options).batchCapacity,2+36/41);
+ options.character.skills.mining.keyDropMultiplier=1;
+ assert.ok(engine.estimateBatchTime(options).batchCapacity>3);
+});
+
+test('fragments share a same-quality stack with other drops and do not add a trip once the pack fills',()=>{
+ const job={...recipe,output:{itemId:1,qty:1},bonus:{itemId:992,chance:1}};
+ const engine=createWorkTimeEngine(gatheringGame({...fragmentRules,recipes:[job],dungeonKeyFragmentChance:()=>1,
+  rarityThresholds:{uncommon:.5,rare:0,epic:0,legendary:0},itemSupportsRarity:id=>id===992,
+  bonusMinimumUncommon:()=>false}));
+ const options=capacity=>gatheringOptions(7,{capacity,skill:{luck:1,rareFindBonus:1}});
+ assert.equal(engine.estimateBatchTime(options(3)).batchCapacity,2);
+ assert.equal(engine.estimateBatchTime(options(1)).batches,7);
+});
+
+test('failed gathering actions never add fragment stacks',()=>{
+ const job={...recipe,output:{itemId:1,qty:1},
+  burn:{chanceAtReq:.5,safeAtLevel:20,itemId:12},caught:{chanceAtReq:.5,safeAtLevel:20,stunTicks:1}};
+ const engine=createWorkTimeEngine(gatheringGame({...fragmentRules,recipes:[job],dungeonKeyFragmentChance:()=>1,
+  rarityThresholds:{uncommon:0,rare:0,epic:0,legendary:0}}));
+ const result=engine.estimateTaskTime(gatheringOptions(9,{skill:{failureMultiplier:1}}));
+ close(result.batchCapacity,4+108/283);
+ assert.deepEqual(result.products,{1:2.25,12:4.5});
+});
+
+test('partial fragment declarations cannot fall back to the old key model',()=>{
+ const engine=createWorkTimeEngine(gatheringGame({dungeonKeyFragmentId:992}));
+ assert.throws(()=>engine.estimateBatchTime(gatheringOptions(7)),error=>error.capability==='dungeonKeyFragmentChance');
+});
+
+test('thieving keeps caught wait time at capped work speed and skips fragment logistics',()=>{
+ const job={...recipe,skill:'thieving',output:{itemId:1,qty:1},caught:{chanceAtReq:.25,safeAtLevel:20,stunTicks:5}};
+ const engine=createWorkTimeEngine(gatheringGame({recipes:[job],dungeonKeyFragmentId:992,workRarityOverflow:overflowRarity}));
+ const result=engine.estimateTaskTime({character:{skills:{thieving:{level:10,speedMultiplier:15,failureMultiplier:1}}},
+  task:{jobId:1,count:8}});
+ close(result.actionSeconds,.6);
+ close(result.waitSeconds,.6);
+ close(result.seconds,9.6);
+ assert.equal(result.batches,0);
+});
+
 test('stackable bonus charges each item ID on its first drop in the trip',()=>{
  const job={...recipe,output:{itemId:1,qty:1},bonus:{itemId:8,chance:.5}};
  const result=createWorkTimeEngine(gatheringGame({recipes:[job]})).estimateBatchTime(gatheringOptions(7));
@@ -651,4 +768,103 @@ test('alchemy preserves work and yield when a route-only game capability is miss
   assert.equal(result.seconds,null);
   close(result.workSeconds,4.8);assert.equal(result.quantity,22);
  }
+});
+
+const crucibleTiers=[[50,779,600],[60,779,1000],[70,778,1000],[80,764,2000],[90,764,4000]];
+
+function crucibleGame(patch={}){
+ const bank={id:1,x:0,y:0};
+ const sites=[{id:7,x:7,y:0,jobIds:[993]},{id:8,x:5,y:0,jobIds:[993]}];
+ return game({
+  crucibleRecipes:[{id:993,skill:'alchemy',levelReq:50,baseTicks:30,
+   inputs:[{itemId:992,qty:1},{itemId:779,qty:600}],output:{itemId:909,qty:1}}],
+  crucibleLevelReq:(_job,tier)=>crucibleTiers[tier][0],
+  crucibleEssence:tier=>({itemId:crucibleTiers[tier][1],qty:crucibleTiers[tier][2]}),
+  recipeInputs:undefined,recipeOutput:undefined,
+  world:{sites,siteById:new Map(sites.map(site=>[site.id,site])),bankById:new Map([[1,bank]])},
+  siteEntrance:(_world,x,y)=>({x:x===0?1:x-1,y}),
+  walkPath:(_world,x,_y,target)=>target>x?Array.from({length:target-x}):null,
+  ...patch,
+ });
+}
+
+function crucibleOptions(task={count:1},skill={},movement={strideSpeed:2000}){
+ return {character:{skills:{alchemy:{level:50,speedMultiplier:1,...skill}},movement},task:{jobId:993,...task}};
+}
+
+test('crucible estimates use tier for gates and materials while the base level controls speed',()=>{
+ const engine=createWorkTimeEngine(crucibleGame({recipes:undefined}));
+ for(const [tier,[level,essenceId,essence]] of crucibleTiers.entries()){
+  const options=crucibleOptions({tier,count:4},{level,dissolveSpeedMultiplier:100});
+  const result=engine.estimateWorkExpectation(options);
+  assert.equal(result.status,'ok');
+  close(result.actionSeconds,18/(1+(level-50)*.005));
+  close(engine.workActionSeconds(options),result.actionSeconds);
+  assert.deepEqual(engine.workQualities(options),[0,1,2,3,4].map(value=>Number(value===tier)));
+  assert.equal(result.attempts,4);
+  assert.equal(result.quantity,4);
+  assert.deepEqual(result.materials,{[992+tier*1000]:4,[essenceId]:4*essence});
+  assert.deepEqual(result.products,{[909+tier*1000]:4});
+  const blocked=crucibleOptions({tier,count:1},{level:level-1});
+  assert.equal(engine.estimateTaskTime(blocked).status,'levelTooLow');
+  assert.equal(engine.estimateBatchTime(blocked).status,'levelTooLow');
+  assert.equal(engine.workActionSeconds(blocked),null);
+ }
+ const level60={level:60};
+ close(engine.workActionSeconds(crucibleOptions({count:1,tier:0},level60)),
+  engine.workActionSeconds(crucibleOptions({count:1,tier:1},level60)));
+ assert.throws(()=>createWorkTimeEngine(game()).estimateTaskTime(crucibleOptions()),/invalidJob/);
+});
+
+test('crucible estimates dispatch to one site and finish after the last deposit',()=>{
+ const engine=createWorkTimeEngine(crucibleGame());
+ const options=crucibleOptions({quantity:3.1,tier:0});
+ const nearest=engine.estimateTaskTime(options);
+ assert.equal(nearest.status,'ok');
+ assert.equal(nearest.siteId,8);
+ assert.equal(nearest.bankId,1);
+ assert.equal(nearest.quantity,4);
+ assert.equal(nearest.attempts,4);
+ assert.equal(nearest.returnWalkTicks,0);
+ assert.equal(nearest.walkStarts,1);
+ close(nearest.workSeconds,72);
+ close(nearest.overheadSeconds,3);
+ close(nearest.seconds,75);
+ const explicit=engine.estimateBatchTime(crucibleOptions({count:4,tier:0,siteId:7},{},{strideSpeed:2000,capacity:0}));
+ assert.equal(explicit.siteId,7);
+ close(explicit.workSeconds,72);
+ close(explicit.overheadSeconds,3.6);
+ assert.throws(()=>engine.estimateBatchTime(options),/invalidQuantity/);
+
+ const adjacent={id:9,x:2,y:0,jobIds:[993]};
+ const atSite=createWorkTimeEngine(crucibleGame({
+  world:{sites:[adjacent],bankById:new Map([[1,{id:1,x:0,y:0}]])},walkPath:undefined,
+ })).estimateTaskTime(crucibleOptions());
+ assert.equal(atSite.status,'ok');
+ close(atSite.overheadSeconds,1.2);
+});
+
+test('crucible estimates retain work and yield when movement or a route is unavailable',()=>{
+ for(const [patch,options,reason,capability] of [
+  [{},crucibleOptions({count:2,siteId:999}),'workLocation'],
+  [{walkPath:()=>null},crucibleOptions({count:2}),'workLocation'],
+  [{walkPath:undefined},crucibleOptions({count:2}),'workLocation','walkPath'],
+  [{},crucibleOptions({count:2},{},{}),'movementConfiguration'],
+ ]){
+  const result=createWorkTimeEngine(crucibleGame(patch)).estimateTaskTime(options);
+  assert.equal(result.status,'unknownTime');
+  assert.equal(result.reason,reason);
+  assert.equal(result.capability,capability);
+  assert.equal(result.seconds,null);
+  assert.equal(result.overheadSeconds,null);
+  close(result.workSeconds,36);
+  assert.deepEqual(result.materials,{992:2,779:1200});
+  assert.deepEqual(result.products,{909:2});
+ }
+ assert.throws(()=>createWorkTimeEngine(crucibleGame({crucibleLevelReq:undefined}))
+  .estimateTaskTime(crucibleOptions()),error=>error.capability==='crucibleLevelReq');
+ assert.throws(()=>createWorkTimeEngine(crucibleGame({crucibleEssence:undefined}))
+  .estimateTaskTime(crucibleOptions()),error=>error.capability==='crucibleEssence');
+ assert.throws(()=>createWorkTimeEngine(crucibleGame({walkPath:()=>false}))
+  .estimateTaskTime(crucibleOptions()),/invalidResult/);
 });

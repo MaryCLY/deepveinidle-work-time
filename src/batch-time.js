@@ -10,7 +10,7 @@ export const batchTimeModel=Object.freeze({sourceVersion:'1.0.1214',version:3,
 const exactTripLimit=128;
 const checked=value=>{if(!Number.isFinite(value)||value<0||value>Number.MAX_SAFE_INTEGER)throw Error('quantityOverflow');return value;};
 
-export function createWorkRouteResolver(game,feature='estimateBatchTime.route'){
+export function createWorkRouteResolver(game,feature='estimateBatchTime.route',{returnToBank=true}={}){
 const routes=new Map(),siteRoutes=new Map();
 
 function routeLeg(from,target){
@@ -27,6 +27,12 @@ function routeLeg(from,target){
 
 function siteRoute(site,bank,origin){
  if(siteRoutes.has(site.id))return siteRoutes.get(site.id);
+ if(!returnToBank){
+  const outward=routeLeg(origin,site);
+  const route=outward?{siteId:site.id,bankId:bank.id,distance:outward.distance}:null;
+  siteRoutes.set(site.id,route);
+  return route;
+ }
  const legs=[],seen=new Map();let point=origin,route=null;
  // After each return the character occupies one of the depot's eight adjacent
  // tiles. Detect that finite state cycle once, independently of task quantity.
@@ -68,8 +74,8 @@ function workRoute(jobId,siteId){
   });
  }
  if(candidates.length===0)return null;
- // The task starts and finishes at the main-city depot, independent of the
- // character's current position or preferred bank. Its reviewed world ID is 1.
+ // The assumed origin is the main-city depot (world ID 1), independent of
+ // the character's current position or preferred bank.
  requireCapability(typeof world.bankById?.get==='function',feature,'world.bankById.get');
  const bank=world.bankById.get(1);if(!bank)return null;
  if(!Number.isSafeInteger(bank.x)||!Number.isSafeInteger(bank.y))throw Error('invalidResult');
@@ -106,7 +112,28 @@ export function walkBatchRoute(route,batches,strideSpeed){
 
 export function createBatchTimeEstimator(game,{resolveMovement}={}){
 const workRoute=createWorkRouteResolver(game);
-const unknown=(workSeconds,reason)=>({status:'unknownTime',seconds:null,workSeconds,overheadSeconds:null,batches:null,reason,sourceVersion:batchTimeModel.sourceVersion});
+const crucibleRouteFeature='estimateBatchTime.crucibleRoute';
+const crucibleRoute=createWorkRouteResolver(game,crucibleRouteFeature,{returnToBank:false});
+const unknown=(workSeconds,reason,sourceVersion=batchTimeModel.sourceVersion)=>({status:'unknownTime',seconds:null,workSeconds,overheadSeconds:null,batches:null,reason,sourceVersion});
+
+function estimateCrucibleTime(jobId,siteId,workSeconds,player){
+ const sourceVersion='1.0.1234',strideSpeed=player?.movement?.strideSpeed;
+ if(!Number.isFinite(strideSpeed)||strideSpeed<=0)return unknown(workSeconds,'movementConfiguration',sourceVersion);
+ let route;
+ try{route=crucibleRoute(jobId,siteId);}
+ catch(error){
+  if(error?.feature!==crucibleRouteFeature)throw error;
+  return {...unknown(workSeconds,'workLocation',sourceVersion),capability:error.capability};
+ }
+ if(!route)return unknown(workSeconds,'workLocation',sourceVersion);
+ const walkTicks=checked(Math.ceil(route.distance*1000/strideSpeed));
+ const walkStarts=Number(route.distance>0);
+ // After arrival, the route enters its working phase, then starts work.
+ // The last success deposits its output before the route stops.
+ const overheadSeconds=checked((walkTicks+walkStarts+2)*tickMilliseconds(game,'estimateBatchTime')/1000);
+ return {...route,workSeconds,sourceVersion,strideSpeed,walkTicks,returnWalkTicks:0,totalWalkTicks:walkTicks,walkStarts,
+  originAssumption:'main-city-bank',status:'ok',seconds:checked(workSeconds+overheadSeconds),overheadSeconds,batches:1,batchCapacity:null};
+}
 
 function walkingAtMeanTrips(route,strideSpeed,batches){
  const whole=Math.floor(batches);
@@ -217,11 +244,12 @@ function capacity(job,tier,slots){
  return Math.floor((slots-stacks)/job.output.qty);
 }
 
-function estimateBatchTime({job,tier=0,count,player,actionSeconds,discard=false,siteId,resolveCapacity}){
+function estimateBatchTime({job,tier=0,count,player,actionSeconds,discard=false,siteId,crucible,resolveCapacity}){
   if(!Number.isInteger(tier)||tier<0||tier>4)throw Error('invalidTier');
  if(!Number.isFinite(count)||count<=0||count>Number.MAX_SAFE_INTEGER)throw Error('invalidQuantity');
  if(!Number.isFinite(actionSeconds)||actionSeconds<0)return unknown(null,'actionTime');
  const workSeconds=checked(count*actionSeconds),base={workSeconds,sourceVersion:batchTimeModel.sourceVersion};
+ if(crucible)return estimateCrucibleTime(job.id,siteId,workSeconds,player);
  if((discard&&gatheringSkills.includes(job.skill))||job.skill==='thieving'||job.upgrade)return {...base,status:'ok',seconds:workSeconds,overheadSeconds:0,batches:0,batchCapacity:null};
  const travel=resolveMovement?resolveMovement(player):movement(player);if(!travel)return unknown(workSeconds,'movementConfiguration');
  const route=workRoute(job.id,siteId);if(!route)return unknown(workSeconds,'workLocation');

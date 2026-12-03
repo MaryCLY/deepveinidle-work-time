@@ -53,7 +53,7 @@ export function sequenceArgs(rawSeedCount,rawCounts,rawStartSeed){
 
 const globals=new Set(['WeakSet','WeakMap','Uint8Array','Uint16Array','Uint32Array','Int16Array','Int32Array',
  'Float64Array','Math','Map','Set','Number','Object','Array','String','Error','Date','Boolean','Infinity',
- 'undefined','JSON','RegExp','parseInt','parseFloat','BigInt','NaN','structuredClone','console','Intl']);
+ 'undefined','JSON','RegExp','parseInt','parseFloat','BigInt','NaN','structuredClone','console','Intl','globalThis']);
 const parseOptions={ecmaVersion:'latest',sourceType:'module',ranges:true};
 function bindingNames(node){
  if(!node)return [];
@@ -105,7 +105,8 @@ export function extractNative(source,symbols,{initializers=[]}={}){
  Object.values(symbols).forEach(collect);
  for(const entry of setup)visit(entry,'initializer');
  const defined=[...selected].sort((a,b)=>a.start-b.start).map(entry=>entry.text).join('\n');
- const native=Function(defined+'\nreturn {'+
-  Object.entries(symbols).map(([name,symbol])=>`${JSON.stringify(name)}:${symbol}`).join(',')+'};')();
+ // The replay uses the public browser defaults and does not read Node's environment flags.
+ const native=Function('globalThis',defined+'\nreturn {'+
+  Object.entries(symbols).map(([name,symbol])=>`${JSON.stringify(name)}:${symbol}`).join(',')+'};')(Object.freeze({}));
  return {native,declarationCount:selected.size};
 }

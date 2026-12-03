@@ -14,13 +14,17 @@
 
 ## 采集掉落声明
 
-保留产物的无材料采矿、钓鱼和伐木需要采集掉落规则。已提取源码可直接使用语义化导出，压缩快照通过 `symbols` 提供对应符号。正式服 1.0.1227 的完整映射见[原生回放共用模块](../scripts/native-replay.mjs)。
+保留产物的无材料采矿、钓鱼和伐木需要采集掉落规则。已提取源码可直接使用语义化导出，压缩快照通过 `symbols` 提供对应符号。正式服 1.0.1227 的完整映射见[原生回放共用模块](../scripts/native-replay.mjs)。正式服 1.0.1234 的完整映射见 [README](../README.md#准备游戏文件) 与[原生回放符号表](../scripts/game-1.0.1234-symbols.mjs)。[正式服 1.0.1234 客户端](https://deepveinidle.com/assets/index-BuJfTp4i.js)
+
+碎片使用 `dungeonKeyFragmentId`、`dungeonKeyFragmentChance(baseTicks, baseRarityMultiplier)` 和 `dungeonKeyFragmentRarityMultiplier(baseRarityMultiplier)`。基础刻数继续从 `dungeonKeyBaseTicks(job, xp)` 和 `levelXp(level)` 获取。`workRarityOverflow(over)` 返回普通采集速度溢出在寻宝倍率项上的增量。使用碎片规则的游戏文件在速率超过上限且计算品质时需要此能力。各项声明独立诊断，旧版游戏文件使用原有三种完整钥匙声明。
 
 ## 炼金声明
 
 炼金声明有语义化导出或 `symbols` 显式映射时才尝试提取。正式服 1.0.1231 的 `index-CPPQ2U3-.js` 可使用原生回放脚本中 `workModelSymbols1231` 的完整映射。调用方加载可信原始源码，把该映射传给 `compileGameFile` 的 `symbols` 选项。该资源的 SHA-256 为 `d7df4b5764ea6cde2817d8f9be6e5102036cf9ceb20247654f9bf6528eb09bae`。 [原生回放脚本](../scripts/sample-alchemy-work-time.mjs) [正式服客户端](https://deepveinidle.com/assets/index-CPPQ2U3-.js)
 
 炼金能力包括启用开关 `alchemyFeatures`、规则配置 `alchemyConfig`、动作与精华物品映射 `alchemyJobId`、`alchemyOutputItem`、原料等级与基础进度 `alchemyInputLevel`、`alchemyBaseProgress`，以及 `alchemyYield`、`alchemyBossYield`、`alchemyBossSpeed`。各项沿用独立诊断。新版压缩符号应按对应源码核对。
+
+坩埚制钥匙用 `crucibleRecipes` 提供单独的配方表，`crucibleLevelReq(job, tier)` 获取品质门槛，`crucibleEssence(tier)` 获取精华的物品 ID 和数量。`withRarity` 编码输入碎片和输出钥匙的品质。
 
 ## 生活 Boss 声明
 

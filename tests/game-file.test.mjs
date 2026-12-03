@@ -154,6 +154,38 @@ test('an unavailable gathering drop declaration preserves the other selected cap
  assert.equal(Object.hasOwn(gameFile,'dungeonKeyChance'),false);
 });
 
+test('fragment, work overflow and crucible declarations compile independently of legacy keys',async()=>{
+ const source=`const fragment=992;
+ const fragmentRarity=multiplier=>Math.sqrt(multiplier);
+ const fragmentChance=(ticks,multiplier)=>ticks/120000*fragmentRarity(multiplier);
+ const overflow=over=>Math.min(.05,.03*over);
+ const crucible=[{id:993,skill:'alchemy',levelReq:50,baseTicks:30,output:{itemId:909,qty:1}}];
+ const level=(job,tier)=>job.levelReq+10*tier;
+ const essence=tier=>[{itemId:779,qty:600},{itemId:779,qty:1000}][tier];`;
+ const symbols={
+  dungeonKeyFragmentId:'fragment',dungeonKeyFragmentChance:'fragmentChance',
+  dungeonKeyFragmentRarityMultiplier:'fragmentRarity',workRarityOverflow:'overflow',
+  crucibleRecipes:'crucible',crucibleLevelReq:'level',crucibleEssence:'essence',
+ };
+ const exports=Object.entries(symbols).map(([feature,symbol])=>`${symbol} as ${feature}`).join(',');
+ for(const result of [compiler.compileGameFile(source,{symbols}),compiler.compileGameFile(source+`export {${exports}};`)]){
+  for(const feature of Object.keys(symbols))assert.equal(result.features[feature],true,JSON.stringify(result.diagnostics));
+  const {gameFile}=await loadCompiled(result.code);
+  assert.equal(gameFile.dungeonKeyFragmentId,992);
+  assert.equal(gameFile.dungeonKeyFragmentRarityMultiplier(4),2);
+  assert.equal(gameFile.dungeonKeyFragmentChance(5,4),1/12000);
+  assert.equal(gameFile.workRarityOverflow(2),.05);
+  assert.equal(gameFile.crucibleLevelReq(gameFile.crucibleRecipes[0],1),60);
+  assert.deepEqual(gameFile.crucibleEssence(1),{itemId:779,qty:1000});
+  assert.equal(Object.hasOwn(gameFile,'dungeonKeyTier'),false);
+ }
+ const result=compiler.compileGameFile(source,{symbols:{...symbols,crucibleEssence:'missing'}});
+ assert.equal(result.features.crucibleEssence,false);
+ assert.equal(result.features.crucibleRecipes,true);
+ assert.equal(result.features.dungeonKeyFragmentChance,true);
+ assert.ok(result.diagnostics.some(({feature,code})=>feature==='crucibleEssence'&&code==='missingDeclaration'));
+});
+
 test('alchemy declarations compile from semantic exports or explicit mappings',async()=>{
  const source=`export const tickMs=600;
  const te={alchemy:true};

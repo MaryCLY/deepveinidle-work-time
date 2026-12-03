@@ -206,7 +206,10 @@ test('npm packed package installs offline and calculates without adjacent reposi
    "export const alchemyJobId=()=>41,alchemyOutputItem=()=>771,alchemyInputLevel=()=>1,alchemyBaseProgress=()=>400;",
    "export const alchemyYield=()=>1250,alchemyBossYield=()=>1250,alchemyBossSpeed=()=>1;",
    "export const baseItemId=id=>id,itemTier=()=>0,item=id=>({id,stackable:id===771});",
-   "export const world={sites:[{id:10,x:4,y:0,jobIds:[41]}],bankById:new Map([[1,{id:1,x:0,y:0}]])};",
+   "export const world={sites:[{id:10,x:4,y:0,jobIds:[41,993]}],bankById:new Map([[1,{id:1,x:0,y:0}]])};",
+   "export const recipes=[],levelSpeedCoefficient=.005,withRarity=(id,tier)=>id+10000*tier;",
+   "export const crucibleRecipes=[{id:993,skill:'alchemy',levelReq:50,baseTicks:30,inputs:[{itemId:992,qty:1},{itemId:779,qty:600}],output:{itemId:909,qty:1}}];",
+   "export const crucibleLevelReq=(job,tier)=>job.levelReq+10*tier,crucibleEssence=()=>({itemId:779,qty:1000});",
    "export const siteEntrance=(world,x,y)=>({x:x===0?1:x-1,y}),walkPath=(world,x,y,targetX)=>Array.from({length:Math.abs(targetX-x)});`;",
    "const alchemyFile=compileGameFile(alchemySource,{sourceVersion:'alchemy-fixture'});",
    "const {gameFile:alchemyGame}=await import('data:text/javascript;base64,'+Buffer.from(alchemyFile.code).toString('base64'));",
@@ -214,6 +217,9 @@ test('npm packed package installs offline and calculates without adjacent reposi
    "assert.equal(dissolve.status,'ok');assert.equal(dissolve.source.sourceVersion,'alchemy-fixture');assert.equal(dissolve.batches,1);",
    "assert.ok(Math.abs(dissolve.workSeconds-2.4)<1e-7);assert.ok(Math.abs(dissolve.seconds-11.4)<1e-7);",
    "assert.equal(dissolve.quantity,2);assert.deepEqual(dissolve.materials,{18:2});assert.deepEqual(dissolve.products,{771:2});",
+   "const keys=createWorkTimeEngine(alchemyGame).estimateTaskTime({character:{skills:{alchemy:{level:60,speedMultiplier:1}},movement:{strideSpeed:1000}},task:{jobId:993,count:2,tier:1}});",
+   "assert.equal(keys.status,'ok');assert.ok(Math.abs(keys.workSeconds-36/1.05)<1e-7);assert.equal(keys.overheadSeconds,3);",
+   "assert.deepEqual(keys.materials,{10992:2,779:2000});assert.deepEqual(keys.products,{10909:2});",
    "console.log('isolated-consumer-ok');"
   ].join('\n');
   await fs.writeFile(path.join(consumer,'check.mjs'),script);
