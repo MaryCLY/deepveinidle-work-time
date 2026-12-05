@@ -18,11 +18,15 @@
 
 碎片使用 `dungeonKeyFragmentId`、`dungeonKeyFragmentChance(baseTicks, baseRarityMultiplier)` 和 `dungeonKeyFragmentRarityMultiplier(baseRarityMultiplier)`。基础刻数继续从 `dungeonKeyBaseTicks(job, xp)` 和 `levelXp(level)` 获取。`workRarityOverflow(over)` 返回普通采集速度溢出在寻宝倍率项上的增量。使用碎片规则的游戏文件在速率超过上限且计算品质时需要此能力。各项声明独立诊断，旧版游戏文件使用原有三种完整钥匙声明。
 
+1.0.1235 的碎片品质独立映射到 `dungeonKeyFragmentRarityThresholds`（压缩符号 `wao`）。表使用与 `rarityThresholds` 相同的四个累计阈值字段。1.0.1234 继续使用普通品质表。编译器对已识别的 1.0.1235 缺失映射、或显式映射提取失败分别报告诊断，运行时在计算碎片占包时校验表值。
+
 ## 炼金声明
 
 炼金声明有语义化导出或 `symbols` 显式映射时才尝试提取。正式服 1.0.1231 的 `index-CPPQ2U3-.js` 可使用原生回放脚本中 `workModelSymbols1231` 的完整映射。调用方加载可信原始源码，把该映射传给 `compileGameFile` 的 `symbols` 选项。该资源的 SHA-256 为 `d7df4b5764ea6cde2817d8f9be6e5102036cf9ceb20247654f9bf6528eb09bae`。 [原生回放脚本](../scripts/sample-alchemy-work-time.mjs) [正式服客户端](https://deepveinidle.com/assets/index-CPPQ2U3-.js)
 
 炼金能力包括启用开关 `alchemyFeatures`、规则配置 `alchemyConfig`、动作与精华物品映射 `alchemyJobId`、`alchemyOutputItem`、原料等级与基础进度 `alchemyInputLevel`、`alchemyBaseProgress`，以及 `alchemyYield`、`alchemyBossYield`、`alchemyBossSpeed`。各项沿用独立诊断。新版压缩符号应按对应源码核对。
+
+正式服 1.0.1235 的完整映射见 [1.0.1235 符号表](../scripts/game-1.0.1235-symbols.mjs)。物品查询保留原生的离线默认模式，合法及强化物品按原声明查询，非法 ID 抛错。编译器仅对该 SHA-256 下经核对的联网启动开关写入设例外。首次调用按需填充查询缓存，其余外部缓存写入仍按初始化规则审计。 [正式服客户端](https://deepveinidle.com/assets/index-BpsmCjz-.js)
 
 坩埚制钥匙用 `crucibleRecipes` 提供单独的配方表，`crucibleLevelReq(job, tier)` 获取品质门槛，`crucibleEssence(tier)` 获取精华的物品 ID 和数量。`withRarity` 编码输入碎片和输出钥匙的品质。
 

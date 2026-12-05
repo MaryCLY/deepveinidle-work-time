@@ -428,6 +428,36 @@ test('object methods bind receiver this and preserve lexical this inside nested 
  }
 });
 
+test('fallback item memoization starts cold without accepting external cache writes',async()=>{
+ const source=`const cache=new Map();
+ function fallback(id){let hit=cache.get(id);return hit||(hit={id,name:'?'},
+ cache.size>=2&&cache.clear(),cache.set(id,hit)),hit;}
+ export function item(id){return id===1?{id,name:'ore'}:fallback(id);}
+ const warm=item(99);`;
+ const result=compiler.compileGameFile(source);
+ assert.equal(result.features.item,true,JSON.stringify(result.diagnostics));
+ const {gameFile}=await loadCompiled(result.code);
+ for(const id of [1,99,100,101,99])assert.deepEqual(gameFile.item(id),{id,name:id===1?'ore':'?'});
+ for(const write of ['cache.set(99,{id:1});','cache.clear();',
+  'function seed(){cache.set(99,{id:1});}seed();']){
+  const rejected=compiler.compileGameFile(source+write);
+  assert.ok(rejected.diagnostics.some(d=>d.feature==='item'&&d.code==='externalInitialization'),write);
+ }
+});
+
+test('the independent fragment table is required for 1.0.1235 and failed mappings stay explicit',async()=>{
+ const source='export const dungeonKeyFragmentId=992; const thresholds={uncommon:.025,rare:.0025,epic:.00025,legendary:.000025};';
+ const sourceVersion='1.0.1235',feature='dungeonKeyFragmentRarityThresholds';
+ const compiled=compiler.compileGameFile(source,{sourceVersion,symbols:{[feature]:'thresholds'}});
+ assert.equal(compiled.features[feature],true);
+ assert.equal((await loadCompiled(compiled.code)).gameFile[feature].epic,.00025);
+ for(const options of [{sourceVersion},{symbols:{[feature]:'missing'}}]){
+  const result=compiler.compileGameFile(source,options);
+  assert.ok(result.diagnostics.some(d=>d.feature===feature&&d.code==='missingDeclaration'));
+  assert.equal((await loadCompiled(result.code)).gameFile[feature],null);
+ }
+});
+
 test('overwritten object methods keep conservative mutation checks',()=>{
  const result=compiler.compileGameFile(`export const recipes=[{id:1},{id:2}];
  const methods={mutate:value=>{}};methods.mutate=value=>{value.id=9};methods.mutate(recipes[0]);`);

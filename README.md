@@ -7,12 +7,16 @@
 从 [GitHub Releases](https://github.com/MaryCLY/deepveinidle-work-time/releases) 安装 npm 包。
 
 ```sh
-npm install 'https://github.com/MaryCLY/deepveinidle-work-time/releases/download/v0.6.0/dvi-lab-work-time-0.6.0.tgz'
+pnpm add 'https://github.com/MaryCLY/deepveinidle-work-time/releases/download/v0.7.0/dvi-lab-work-time-0.7.0.tgz'
 ```
+
+使用 npm 的项目也可以用 `npm install` 安装同一地址。
+
+自 v0.7.0 起支持正式服 1.0.1235。
 
 ## 准备游戏文件
 
-在 Node.js 构建脚本中，将可信游戏源码编译为 ESM。下例使用正式服 1.0.1234 的压缩符号，包含普通工作、升级、钥匙碎片、速度溢出、溶解和坩埚制钥匙。换用其他压缩快照时，按源码核对符号映射。导入生成文件时会执行其中的游戏声明。
+在 Node.js 构建脚本中，将可信游戏源码编译为 ESM。下例使用正式服 1.0.1235 的压缩符号，包含普通工作、升级、钥匙碎片、速度溢出、溶解和坩埚制钥匙。换用其他压缩快照时，按源码核对符号映射。导入生成文件时会执行其中的游戏声明。
 
 ```js
 import {readFile, writeFile} from 'node:fs/promises';
@@ -20,21 +24,21 @@ import {compileGameFile} from '@dvi-lab/work-time/game-file';
 
 const source = await readFile('./vendor/game-original.js', 'utf8');
 const {code, diagnostics} = compileGameFile(source, {
-  sourceVersion: '1.0.1234',
+  sourceVersion: '1.0.1235',
   symbols: {
-    tickMs: 'uo', recipes: 'Se', upgradeRecipes: 'Wp', items: 'Yao', item: 'ne',
-    recipeInputs: 'fn', recipeOutput: 'F1', itemSupportsRarity: 'kw',
-    rarityThresholds: 'br', hotRarityMultiplier: 'sK', world: 'V',
-    siteEntrance: 'Fs', walkPath: 'zD', withRarity: 'pe', baseItemId: 'io',
-    itemTier: 'Zo', upgradeMaterials: 'U2', upgradeResult: 'Yw',
-    levelSpeedCoefficient: 'u_o', upgradeBaseTicks: 'Jno', bonusMinimumUncommon: 'g2',
-    coinItemId: 'as', dungeonKeyBaseTicks: 'l$o', levelXp: 'ps', skillPet: 'Kao', skillPetChance: 'fL',
-    dungeonKeyFragmentId: 'Lc', dungeonKeyFragmentChance: 'h$o',
-    dungeonKeyFragmentRarityMultiplier: 'FG', workRarityOverflow: 'iK',
-    alchemyFeatures: 'se', alchemyConfig: 'Oe', alchemyJobId: 'nao', alchemyOutputItem: 'V5o',
-    alchemyInputLevel: 'H8', alchemyBaseProgress: 'Yio', alchemyYield: 'eY',
-    alchemyBossYield: 'j5o', alchemyBossSpeed: 'mce',
-    crucibleRecipes: 'RD', crucibleLevelReq: 'jH', crucibleEssence: 'PY',
+    tickMs: 'po', recipes: 'He', upgradeRecipes: 'Ep', items: 'Jao', item: 'ne',
+    recipeInputs: 'bn', recipeOutput: 'W1', itemSupportsRarity: 'Gw',
+    rarityThresholds: 'Hi', hotRarityMultiplier: 'IJo', world: 'J',
+    siteEntrance: 'Ts', walkPath: 'sT', withRarity: 'ue', baseItemId: 'so',
+    itemTier: 'Xo', upgradeMaterials: 'ax', upgradeResult: 'Dw',
+    levelSpeedCoefficient: 'uzo', upgradeBaseTicks: 'Gio', bonusMinimumUncommon: 'Y2',
+    coinItemId: 'ss', dungeonKeyBaseTicks: 'z$o', levelXp: 'ks', skillPet: 'pso', skillPetChance: 'TL',
+    dungeonKeyFragmentId: 'jc', dungeonKeyFragmentChance: 'X$o',
+    dungeonKeyFragmentRarityMultiplier: 'IG', dungeonKeyFragmentRarityThresholds: 'wao', workRarityOverflow: 'GK',
+    alchemyFeatures: 'te', alchemyConfig: 'We', alchemyJobId: 'Dao', alchemyOutputItem: 'K4o',
+    alchemyInputLevel: 'N8', alchemyBaseProgress: 'E4o', alchemyYield: 'dY',
+    alchemyBossYield: 'D4o', alchemyBossSpeed: 'yde',
+    crucibleRecipes: 'PD', crucibleLevelReq: 'JH', crucibleEssence: 'VY',
   },
 });
 for (const {feature, code, message} of diagnostics) {
@@ -43,7 +47,7 @@ for (const {feature, code, message} of diagnostics) {
 await writeFile('./generated-game.js', code);
 ```
 
-编译器接受游戏发布 bundle 或已提取的 ESM 源码。各版本映射及诊断见[游戏文件预处理文档](https://github.com/MaryCLY/deepveinidle-work-time/blob/v0.6.0/docs/game-file-check.md)。
+编译器接受游戏发布 bundle 或已提取的 ESM 源码。各版本映射及诊断见[游戏文件预处理文档](https://github.com/MaryCLY/deepveinidle-work-time/blob/v0.7.0/docs/game-file-check.md)。
 
 ## 计算任务
 
@@ -73,6 +77,7 @@ const result = engine.estimateTaskTime({
 - `tier` 取 0–4，默认为 0。采集用目标品质，制造和升级用输入品质。多分支升级需提供编码后的 `inputItemId`。
 - `siteId` 可指定工作点。采集可设 `discard: true` 丢弃产物。丢弃采集产物、偷窃和升级时跳过物流。
 - 保留产物的无材料采矿、钓鱼和伐木按配方副产物、钥匙或钥匙碎片、技能宠物的占包估算往返时间。提供对应技能的 `keyDropMultiplier`（1 表示没有钥匙掉率加成）、计算掉率所需的品质属性及 `environment`。钥匙碎片按品质分别堆叠，计入采集占包。
+- 正式服 1.0.1235 使用独立的碎片品质表。新版资源构建时需映射 `dungeonKeyFragmentRarityThresholds`。寻钥耳环作用于 `keyDropMultiplier`，碎片品质使用基础稀有倍率。
 - 使用含速度溢出规则的游戏文件时，采集主产物和适用的配方副产物按溢出后的寻宝倍率计算品质。每 Tick 的行动成功率最高为 1。
 
 实例方法均接收 `{character, task, environment}`。
@@ -105,6 +110,8 @@ const result = engine.estimateAlchemyTime({
 
 `product` 取 `'house'`、`'boss'` 或 `'enhance'`，分别对应家园、首领和强化精华。`itemId` 使用完整物品 ID（含品质），`count` 为单种原料的投料件数。`progressPerTick` 是角色每 Tick 获得的整数溶解进度。`dissolveSpeedMultiplier` 使用等级、实验室和烧瓶生效后的通用溶解速度倍率。引擎另算首领精华专用加速。
 
+正式服 1.0.1235 的高品质原料按新版原生进度阈值溶解，每升一档的每小时基础精华产量倍率来自溶解节奏。固定投料的精华件数仍由原生单件产量决定。角色属性按输入快照固定，跨越坚定耳环（Steadfast）的整小时速度档位时，需要按不同速度快照分别估算。
+
 结果包括 `seconds`、`workSeconds`、`overheadSeconds`、`batches`、耗材 `materials` 和基础精华 `quantity`、`products`。按角色属性固定、主城仓库有充足的可用原料和储存空间、空包出发、零溶解进度和精华余量估算。默认选择靠近主城仓库的炼金锅，也可用 `task.siteId` 指定。总耗时包含取料、往返和最终入库。其他结果状态见[炼金设计](https://github.com/MaryCLY/deepveinidle-work-time/blob/v0.6.0/docs/design.md#炼金溶解)。构建时按[炼金声明](https://github.com/MaryCLY/deepveinidle-work-time/blob/v0.6.0/docs/game-file-check.md#炼金声明)映射当前快照。
 
 ## 坩埚制钥匙
@@ -121,6 +128,8 @@ const result = engine.estimateAlchemyTime({
 
 结果含 `feedSecondsPerItem`、`logisticsSecondsPerItem`、`secondsPerItem`、`itemsPerHour`、游戏文件来源和代表路线。纯投喂按完整一件计算，物流按稳定补料循环折算。`secondsPerItemRange` 给出已算出的站位路线的耗时范围。分项缺失时保留可独立计算的结果。公开契约和游戏文件能力见[投喂模型](https://github.com/MaryCLY/deepveinidle-work-time/blob/v0.3.0/docs/design.md#生活-boss-投喂)。
 
+适配回放见[1.0.1235 验证记录](https://github.com/MaryCLY/deepveinidle-work-time/blob/v0.7.0/docs/game-1.0.1235-verification.md)。
+
 ## 开发
 
 测试需要 `tar`。
@@ -131,19 +140,20 @@ npm test
 npm pack --ignore-scripts
 ```
 
-参见[设计](https://github.com/MaryCLY/deepveinidle-work-time/blob/v0.6.0/docs/design.md)、[验证记录](https://github.com/MaryCLY/deepveinidle-work-time/blob/v0.6.0/docs/verification.md)和[历史数据来源](https://github.com/MaryCLY/deepveinidle-work-time/blob/v0.6.0/tests/fixtures/work-time-baseline/README.md)。
+参见[设计](https://github.com/MaryCLY/deepveinidle-work-time/blob/v0.7.0/docs/design.md)、[验证记录](https://github.com/MaryCLY/deepveinidle-work-time/blob/v0.6.0/docs/verification.md)和[历史数据来源](https://github.com/MaryCLY/deepveinidle-work-time/blob/v0.6.0/tests/fixtures/work-time-baseline/README.md)。
 
 ### 原生过程回放
 
 在 work-time 仓库安装开发所需依赖后，把原始游戏 JavaScript 快照作为第一个参数传入。脚本离线运行，根据 SHA-256 选择已核对的原生符号。使用 `--help` 查看各脚本的采样参数。
 
-#### 1.0.1234 钥匙与采集回放
+#### 1.0.1234 和 1.0.1235 钥匙与采集回放
 
 ```sh
 node scripts/sample-game-1.0.1234-work-time.mjs /path/to/index-BuJfTp4i.js
+node scripts/sample-game-1.0.1234-work-time.mjs /path/to/index-BpsmCjz-.js
 ```
 
-回放记录碎片掉落和品质边界、采集往返及坩埚扣料入库事件。默认结果为 `.test-artifacts/game-1.0.1234-native/trials.json`。见 [1.0.1234 验证记录](https://github.com/MaryCLY/deepveinidle-work-time/blob/v0.6.0/docs/game-1.0.1234-verification.md)。
+回放记录碎片掉落和品质边界、采集往返及坩埚扣料入库事件。1.0.1235 的结果默认写入 `.test-artifacts/game-1.0.1235-native/work-time.json`。1.0.1234 的结果默认写入 `.test-artifacts/game-1.0.1234-native/trials.json`。
 
 #### 原生采集回放
 
@@ -176,6 +186,6 @@ node scripts/sample-boss-feed-work-time.mjs /path/to/game-snapshot.js
 node scripts/sample-alchemy-work-time.mjs /path/to/game-snapshot.js
 ```
 
-炼金回放使用正式服 1.0.1231 的快照，分别核对取料批次、纯溶解耗时、回仓总耗时和入库精华。默认结果为 `.test-artifacts/alchemy-native/trials.json`。见[炼金验证记录](https://github.com/MaryCLY/deepveinidle-work-time/blob/v0.6.0/docs/alchemy-verification.md)。
+炼金回放支持正式服 1.0.1231 和 1.0.1235，核对取料批次、纯溶解耗时、回仓总耗时和入库精华。1.0.1235 的结果默认写入 `.test-artifacts/game-1.0.1235-native/alchemy.json`。1.0.1231 的结果默认写入 `.test-artifacts/alchemy-native/trials.json`。见[炼金验证记录](https://github.com/MaryCLY/deepveinidle-work-time/blob/v0.6.0/docs/alchemy-verification.md)。
 
 本包代码采用 [MIT](LICENSE)。游戏资源的权利与来源见 [NOTICE](https://github.com/MaryCLY/deepveinidle-work-time/blob/v0.6.0/NOTICE.md)。

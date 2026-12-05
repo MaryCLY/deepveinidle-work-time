@@ -373,6 +373,24 @@ test('partial fragment declarations cannot fall back to the old key model',()=>{
  assert.throws(()=>engine.estimateBatchTime(gatheringOptions(7)),error=>error.capability==='dungeonKeyFragmentChance');
 });
 
+test('independent fragment thresholds change pack logistics without changing regular output quality',()=>{
+ const job={...recipe,plain:false,output:{itemId:1,qty:1}};
+ const ordinary={uncommon:.25,rare:0,epic:0,legendary:0};
+ const fragment={uncommon:.25,rare:.1,epic:.06,legendary:.03};
+ const engineFor=patch=>createWorkTimeEngine(gatheringGame({...fragmentRules,recipes:[job],
+  itemSupportsRarity:id=>id===1,dungeonKeyFragmentChance:()=>1,rarityThresholds:ordinary,...patch}));
+ const options=gatheringOptions(20);
+ const legacy=engineFor({});
+ const latest=engineFor({dungeonKeyFragmentRarityThresholds:fragment});
+ assert.deepEqual(latest.workQualities(options),legacy.workQualities(options));
+ assert.ok(latest.estimateBatchTime(options).batchCapacity<legacy.estimateBatchTime(options).batchCapacity);
+ for(const patch of [{source:{sourceVersion:'1.0.1235'}},{dungeonKeyFragmentRarityThresholds:null},
+  {dungeonKeyFragmentRarityThresholds:{...fragment,epic:.2}}]){
+  assert.throws(()=>engineFor(patch).estimateBatchTime(options),
+   error=>error.capability==='dungeonKeyFragmentRarityThresholds');
+ }
+});
+
 test('thieving keeps caught wait time at capped work speed and skips fragment logistics',()=>{
  const job={...recipe,skill:'thieving',output:{itemId:1,qty:1},caught:{chanceAtReq:.25,safeAtLevel:20,stunTicks:5}};
  const engine=createWorkTimeEngine(gatheringGame({recipes:[job],dungeonKeyFragmentId:992,workRarityOverflow:overflowRarity}));

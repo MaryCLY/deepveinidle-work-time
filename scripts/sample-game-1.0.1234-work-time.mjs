@@ -4,30 +4,43 @@ import path from 'node:path';
 import {compileGameFile} from '../src/game-file.js';
 import {createWorkTimeEngine} from '../src/index.js';
 import {replaySource1234,workModelSymbols1234} from './game-1.0.1234-symbols.mjs';
+import {replaySource1235,workModelSymbols1235} from './game-1.0.1235-symbols.mjs';
 import {digest,extractNative,loadReplaySnapshot,sequenceArgs} from './native-replay.mjs';
 
 const usage='node scripts/sample-game-1.0.1234-work-time.mjs <snapshot.js> [seed-count] [start-seed] [output.json]';
 const defaultOutput='.test-artifacts/game-1.0.1234-native/trials.json';
 const args=process.argv.slice(2);
 if(args.length===1&&args[0]==='--help'){
- console.log(`${usage}\nDefaults: 16 seeds, starting seed 1.\nOutput: ${defaultOutput}.`);
+ console.log(`${usage}\nDefaults: 16 seeds, starting seed 1.\nOutput: ${defaultOutput} (1.0.1234) or .test-artifacts/game-1.0.1235-native/work-time.json.`);
  process.exit(0);
 }
-const [snapshot,rawSeedCount='16',rawStartSeed='1',output=defaultOutput]=args;
-if(args.length>4||!snapshot?.trim()||!output.trim())throw Error(usage);
-const {source,sourceVersion,sourceUrl,sha256,checkOutputPath}=loadReplaySnapshot(snapshot,output,[replaySource1234]);
+const [snapshot,rawSeedCount='16',rawStartSeed='1',output]=args;
+if(args.length>4||!snapshot?.trim()||output!==undefined&&!output.trim())throw Error(usage);
+const {source,sourceVersion,sourceUrl,sha256,outputPath,checkOutputPath}=loadReplaySnapshot(snapshot,output??(
+ ({sourceVersion})=>sourceVersion==='1.0.1235'?'.test-artifacts/game-1.0.1235-native/work-time.json':defaultOutput
+),[replaySource1234,replaySource1235]);
+const latest=sourceVersion==='1.0.1235';
 const {seeds}=sequenceArgs(rawSeedCount,'1',rawStartSeed);
 const {version:workTimeVersion}=JSON.parse(readFileSync(new URL('../package.json',import.meta.url),'utf8'));
 const modelModules=['game-file.js','effective-engine.js','batch-time.js','gathering-pack.js'];
 const modelDigests=()=>Object.fromEntries(modelModules.map(name=>
  [name,digest(readFileSync(new URL('../src/'+name,import.meta.url)))]));
 const modelSha256=modelDigests();
-const compiled=compileGameFile(source,{symbols:workModelSymbols1234,sourceVersion,sourceUrl});
+const compiled=compileGameFile(source,{symbols:latest?workModelSymbols1235:workModelSymbols1234,sourceVersion,sourceUrl});
 assert.deepEqual(compiled.diagnostics,[]);
 assert.equal(compiled.source.sha256,sha256);
 const {gameFile}=await import('data:text/javascript;base64,'+Buffer.from(compiled.code).toString('base64'));
 const engine=createWorkTimeEngine(gameFile);
-const {native,declarationCount}=extractNative(source,{
+const {native,declarationCount}=extractNative(source,latest?{
+ createPlayer:'Wno',startWork:'Vl',tick:'H4o',context:'opo',world:'J',siteEntrance:'Ts',job:'ct',
+ questDay:'Mw',questWeek:'Dno',levelXp:'ks',level:'Se',rawRate:'TCo',workChance:'RCo',
+ workSpeed:'_7',levelSpeed:'hg',capacity:'mn',workAction:'Epe',tickMs:'po',
+ withRarity:'ue',baseItemId:'so',itemTier:'Xo',encode:'Kn',earringBonus:'th',
+ essence:'VY',crucibleLevel:'JH',crucibleOutput:'_8',fragmentId:'jc',
+ roll:'Pn',mainQualitySalt:'Ape',bonusDropSalt:'Gpe',bonusQualitySalt:'$pe',
+ fragmentDropSalt:'Fpe',fragmentQualitySalt:'Dpe',rollQuality:'_Y',fragmentThresholds:'wao',
+ ordinaryThresholds:'Hi',fragmentChance:'X$o',rarityScale:'IG',fragmentAction:'CCo',fragmentBaseTicks:'z$o',
+}:{
  createPlayer:'cno',startWork:'_l',tick:'W5o',context:'Sfo',world:'V',siteEntrance:'Fs',job:'ct',
  questDay:'Sw',questWeek:'nno',levelXp:'ps',level:'He',rawRate:'P4o',workChance:'K4o',
  workSpeed:'M7',levelSpeed:'Sp',capacity:'dn',workAction:'Rfe',tickMs:'uo',
@@ -42,7 +55,7 @@ const clock=1000000,actorId=0,bankId=1,maxTicks=100000;
 const bank=native.world.bankById.get(bankId),origin=native.siteEntrance(native.world,bank.x,bank.y,actorId);
 const paths=new Map();
 const keyfinder={itemId:986,tier:4,plus:25};
-const earring=native.encode(native.withRarity(keyfinder.itemId,keyfinder.tier),keyfinder.plus);
+const keyfinderId=plus=>native.encode(native.withRarity(keyfinder.itemId,keyfinder.tier),plus);
 const approximate=(actual,expected,label)=>assert.ok(Math.abs(actual-expected)<1e-9,`${label}: ${actual} vs ${expected}`);
 const isFragment=id=>native.baseItemId(id)===native.fragmentId;
 const add=(items,id,count=1)=>{items[id]=(items[id]??0)+count;};
@@ -52,7 +65,7 @@ function updateQuests(player,tick){
  if(player.quests.day!==day)player.quests={day,week:native.questWeek(tick),daily:[],weekly:[]};
 }
 
-function createPlayer(job,{level=100,rawRate,flask=null,earringEquipped=false}={}){
+function createPlayer(job,{level=100,rawRate,flask=null,earringEquipped=false,earringPlus=keyfinder.plus}={}){
  const player=native.createPlayer(actorId,'local-native-replay',origin.x,origin.y,clock);
  player.skills[job.skill]=native.levelXp(level);
  if(rawRate!==undefined){
@@ -62,7 +75,7 @@ function createPlayer(job,{level=100,rawRate,flask=null,earringEquipped=false}={
   approximate(native.rawRate(job,player),rawRate,'native raw action rate');
  }
  player.equipment.flask=flask;
- player.equipment.earring=earringEquipped?earring:null;
+ player.equipment.earring=earringEquipped?keyfinderId(earringPlus):null;
  player.unlimitedBank=true;
  updateQuests(player,clock);
  return player;
@@ -92,8 +105,8 @@ function rolledTier(probabilities,roll){
 
 // Seeds were selected by the native roll values around the fragment and quality thresholds.
 function probe({name,jobId=1,level=1,rawRate=1,seed,rarity=1,earringEquipped=false,pack=null,
- fragmentTier=null,packedTier=null,banked=false,mainTier=0,bonusTier=null,caught=false}){
- const job=native.job(jobId),factors={level,rawRate,earringEquipped};
+ fragmentTier=null,packedTier=null,banked=false,mainTier=0,bonusTier=null,caught=false,earringPlus}){
+ const job=native.job(jobId),factors={level,rawRate,earringEquipped,earringPlus};
  const player=createPlayer(job,factors),context=makeContext(seed,rarity);
  const character=characterize(job,player);
  const packCapacity=native.capacity(player);
@@ -146,7 +159,7 @@ const actionProbes=[
  {name:'base chance misses',seed:90806},
  {name:'keyfinder raises drop chance',seed:90806,earringEquipped:true,fragmentTier:0},
  {name:'overflow leaves fragment drop chance unchanged',seed:90806,rawRate:3},
- {name:'base rarity misses drop despite keyfinder',seed:22818,earringEquipped:true},
+ {name:'base rarity misses drop despite keyfinder',seed:22818,earringEquipped:true,...latest?{earringPlus:0}:{}},
  {name:'rarity four doubles drop chance',seed:22818,rarity:4,fragmentTier:0},
  {name:'base quality threshold',seed:170727,fragmentTier:0},
  {name:'rarity four doubles quality threshold',seed:170727,rarity:4,fragmentTier:1},
@@ -163,6 +176,88 @@ const actionProbes=[
  {name:'bonus gains rarity without changing drop occurrence',jobId:30,level:100,seed:26397,rawRate:2,bonusTier:2},
  {name:'bonus retains minimum uncommon quality',jobId:30,level:100,seed:68,rawRate:3,bonusTier:1},
 ].map(probe);
+
+function replayFragmentBoundaries(){
+ const job=native.job(1),factors={level:1},tick=clock+1;
+ const site=native.world.sites.find(site=>site.jobIds.includes(job.id));
+ const chances=[],qualityProbes=[];
+ const randomness=(seed,salt)=>native.roll(seed,()=>0,salt,actorId,1,tick);
+ function seedIn(salt,lower,upper){
+  for(let seed=0;seed<1000000;seed++){
+   const roll=randomness(seed,salt);
+   if(roll>=lower&&roll<upper)return seed;
+  }
+  throw Error(`No native roll in [${lower}, ${upper})`);
+ }
+ for(const rarity of [1,4]){
+  const scale=Math.sqrt(rarity);
+  assert.equal(gameFile.dungeonKeyFragmentRarityMultiplier(rarity),scale);
+  const standard=createPlayer(job,factors),baseTicks=native.fragmentBaseTicks(job,standard.skills[job.skill]);
+  const baseChance=native.fragmentChance(baseTicks,rarity);
+  approximate(baseChance,native.fragmentChance(baseTicks,1)*scale,'rarity scales fragment occurrence');
+  approximate(gameFile.dungeonKeyFragmentChance(baseTicks,rarity),baseChance,'compiled fragment occurrence');
+  for(const [earringPlus,multiplier] of [[undefined,1],[0,1.60],[25,2.62]]){
+   const actorFactors={...factors,earringEquipped:earringPlus!==undefined,earringPlus};
+   const character=characterize(job,createPlayer(job,actorFactors));
+   approximate(character.skills[job.skill].keyDropMultiplier,multiplier,'keyfinder affects only occurrence');
+   const chance=baseChance*multiplier;
+   const attempts=[[seedIn(native.fragmentDropSalt,0,chance),true],[seedIn(native.fragmentDropSalt,chance,chance*2),false]];
+   for(const [seed,expected] of attempts){
+    const player=createPlayer(job,actorFactors),events=[];
+    native.fragmentAction(player,makeContext(seed,rarity),job.skill,baseTicks,1,tick,events);
+    assert.equal(events.length,Number(expected));
+   }
+   chances.push({rarity,character,factors:actorFactors,baseTicks,chance,attempts});
+  }
+  for(const [tier,key,newThreshold,oldThreshold] of [[3,'epic',1/4000,1/8000],[4,'legendary',1/40000,1/150000]]){
+   assert.equal(gameFile.dungeonKeyFragmentRarityThresholds[key],newThreshold);
+   assert.equal(native.ordinaryThresholds[key],oldThreshold);
+   const seed=seedIn(native.fragmentQualitySalt,oldThreshold*scale,newThreshold*scale);
+   const roll=randomness(seed,native.fragmentQualitySalt);
+   assert.equal(native.rollQuality(roll,0,scale,native.fragmentThresholds),tier);
+   const oldTier=native.rollQuality(roll,0,scale,native.ordinaryThresholds);
+   assert.equal(oldTier,tier-1);
+   const fragment=native.withRarity(native.fragmentId,tier),oldFragment=native.withRarity(native.fragmentId,oldTier);
+   for(const [packedId,freeSlots] of [[fragment,0],[fragment,1],[oldFragment,0],[oldFragment,1]]){
+    for(const earringPlus of [undefined,0,25]){
+     const actorFactors={...factors,earringEquipped:earringPlus!==undefined,earringPlus};
+     const player=createPlayer(job,actorFactors),capacity=native.capacity(player),events=[],context=makeContext(seed,rarity);
+     player.pack=[{itemId:packedId,qty:2}];
+     while(player.pack.length<capacity-freeSlots)player.pack.push({itemId:2,qty:1});
+     // Guarantee the occurrence so this fixed roll isolates the conditional quality and routing.
+     native.fragmentAction(player,context,job.skill,1e9,1,tick,events);
+     assert.deepEqual(events,[{kind:'bonus',itemId:fragment}]);
+     const banked=packedId!==fragment&&freeSlots===0;
+     assert.equal(player.bank[fragment]??0,Number(banked));
+     assert.equal(player.pack.find(row=>row.itemId===fragment)?.qty??0,packedId===fragment?3:Number(!banked));
+     const routeEvents=[];
+     if(freeSlots===1){
+      const entrance=native.siteEntrance(native.world,site.x,site.y,actorId);
+      Object.assign(player,{x:entrance.x,y:entrance.y,homeBank:bankId});
+      assert.ok(native.startWork(player,context,site.id,job.id,'bank',1));
+      assert.equal(player.route.phase,packedId===fragment?'toWork':'toBank');
+      if(packedId!==fragment){
+       for(let elapsed=1;elapsed<=maxTicks;elapsed++){
+        const emitted=[],nextTick=tick+elapsed;
+        updateQuests(player,nextTick);
+        native.tick(player,context,nextTick,emitted);
+        routeEvents.push(...emitted.map(event=>({tick:nextTick,...event})));
+        if(emitted.some(event=>event.kind==='deposited'))break;
+       }
+       assert.ok(routeEvents.some(event=>event.kind==='walkStarted'));
+       assert.ok(routeEvents.some(event=>event.kind==='deposited'));
+       assert.equal(player.bank[fragment],1);
+      }
+     }
+     qualityProbes.push({jobId:job.id,seed,tick,roll,rarity,oldTier,tier,packedId,freeSlots,
+      character:characterize(job,player),factors:actorFactors,banked,events,routeEvents});
+    }
+   }
+  }
+ }
+ return {chances,qualityProbes};
+}
+const fragmentBoundaries=latest?replayFragmentBoundaries():undefined;
 
 function replayGathering({job,task,factors,estimate,seed}){
  const player=createPlayer(job,factors),context=makeContext(seed);
@@ -302,8 +397,7 @@ const crucible=crucibleCases.map(({tier,level,count,siteId,flask})=>{
 assert.deepEqual(modelDigests(),modelSha256);
 const sourceInfo={sourceVersion,sourceUrl,sha256,workTimeVersion,modelSha256,nativeDeclarations:declarationCount,tickSeconds,
  clock,actorId,bankId,origin,keyfinder,seeds};
-const outputPath=path.resolve(output);
 mkdirSync(path.dirname(outputPath),{recursive:true});
 checkOutputPath();
-writeFileSync(outputPath,JSON.stringify({sourceInfo,actionProbes,gathering,crucible},null,2)+'\n');
+writeFileSync(outputPath,JSON.stringify({sourceInfo,actionProbes,fragmentBoundaries,gathering,crucible},null,2)+'\n');
 console.log(`Game ${sourceVersion} · ${actionProbes.length} action probes · ${seeds.length*(gathering.length+crucible.length)} native routes · ${outputPath}`);

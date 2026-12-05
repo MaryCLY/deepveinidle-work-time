@@ -121,10 +121,10 @@ export function createWorkTimeEngine(game={}){
   if(!validNumber(multiplier))throw Error('invalidResult');
   return multiplier;
  }
- function rarityThresholds(feature){
-  const keys=['uncommon','rare','epic','legendary'],thresholds=game.rarityThresholds;
+ function rarityThresholds(feature,capability='rarityThresholds'){
+  const keys=['uncommon','rare','epic','legendary'],thresholds=game[capability];
   requireCapability(keys.every((key,index)=>Number.isFinite(thresholds?.[key])&&thresholds[key]>=0&&thresholds[key]<=1
-   &&(index===0||thresholds[key]<=thresholds[keys[index-1]])),feature,'rarityThresholds');
+   &&(index===0||thresholds[key]<=thresholds[keys[index-1]])),feature,capability);
   return keys.map(key=>thresholds[key]);
  }
  function rarityDistribution(thresholds,multiplier){
@@ -133,7 +133,8 @@ export function createWorkTimeEngine(game={}){
  }
  function usesKeyFragments(){
   return game.dungeonKeyFragmentId!==undefined||game.dungeonKeyFragmentChance!==undefined
-   ||game.dungeonKeyFragmentRarityMultiplier!==undefined;
+   ||game.dungeonKeyFragmentRarityMultiplier!==undefined||game.dungeonKeyFragmentRarityThresholds!==undefined
+   ||game.source?.sourceVersion==='1.0.1235';
  }
  function rarity(context,environment){
   const {job}=context,feature='workQualities',thresholds=rarityThresholds(feature);
@@ -188,8 +189,11 @@ export function createWorkTimeEngine(game={}){
    const chance=probability(callRule(game,'dungeonKeyFragmentChance',feature,baseTicks,multiplier));
    const fragmentMultiplier=callRule(game,'dungeonKeyFragmentRarityMultiplier',feature,multiplier);
    if(!validNumber(fragmentMultiplier))throw Error('invalidResult');
+   const independent=game.dungeonKeyFragmentRarityThresholds!==undefined||game.source?.sourceVersion==='1.0.1235';
+   if(chance===0&&!independent)return [];
+   const thresholds=rarityThresholds(feature,independent?'dungeonKeyFragmentRarityThresholds':'rarityThresholds');
    if(chance===0)return [];
-   const qualities=rarityDistribution(rarityThresholds(feature),fragmentMultiplier);
+   const qualities=rarityDistribution(thresholds,fragmentMultiplier);
    return [{outcomes:qualityOutputs(fragmentId,qualities,feature),units:1,chance:Math.min(1,chance*skill.keyDropMultiplier)}];
   }
   const tier=callRule(game,'dungeonKeyTier',feature,job.levelReq);

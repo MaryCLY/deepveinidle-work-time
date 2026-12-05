@@ -18,6 +18,7 @@ const optionalSymbols=Object.freeze({
  coinItemId:undefined,dungeonKeyTier:undefined,dungeonKeyChance:undefined,
  dungeonKeyBaseTicks:undefined,levelXp:undefined,skillPet:undefined,skillPetChance:undefined,
  dungeonKeyFragmentId:undefined,dungeonKeyFragmentChance:undefined,dungeonKeyFragmentRarityMultiplier:undefined,
+ dungeonKeyFragmentRarityThresholds:undefined,
  workRarityOverflow:undefined,crucibleRecipes:undefined,crucibleLevelReq:undefined,crucibleEssence:undefined,
  alchemyFeatures:undefined,alchemyConfig:undefined,alchemyJobId:undefined,alchemyOutputItem:undefined,
  alchemyInputLevel:undefined,alchemyBaseProgress:undefined,alchemyYield:undefined,alchemyBossYield:undefined,
@@ -324,9 +325,7 @@ function lazyMemoWrite(effect,closure,declarations,owners){
  }
  const hit=first?.type==='VariableDeclaration'?first.declarations.find(declaration=>cacheGet(declaration.init)):undefined;
  const get=cacheGet(hit?.init);
- const returned=check?.consequent?.type==='BlockStatement'?check.consequent.body[0]:check?.consequent;
- if(hit?.id.type!=='Identifier'||check?.type!=='IfStatement'||check.test.name!==hit.id.name||
-  returned?.type!=='ReturnStatement'||returned.argument?.name!==hit.id.name)return false;
+ if(hit?.id.type!=='Identifier')return false;
  function boundedClear(expression){
   const guard=expression?.type==='LogicalExpression'&&expression.operator==='&&'?expression.left:undefined;
   const clear=expression?.right;
@@ -335,6 +334,19 @@ function lazyMemoWrite(effect,closure,declarations,owners){
    Number.isInteger(guard.right.value)&&guard.right.value>0&&clear?.type==='CallExpression'&&
    clear.callee.type==='MemberExpression'&&clear.callee.object.name===name&&clear.callee.property.name==='clear'&&clear.arguments.length===0;
  }
+ const expression=check?.type==='ReturnStatement'?check.argument:undefined;
+ const [lookup,returnValue]=expression?.type==='SequenceExpression'&&expression.expressions.length===2?expression.expressions:[];
+ if(lookup?.type==='LogicalExpression'&&lookup.operator==='||'&&lookup.left.name===hit.id.name&&returnValue.name===hit.id.name){
+  const [assign,clear,set]=lookup.right.type==='SequenceExpression'&&lookup.right.expressions.length===3?lookup.right.expressions:[];
+  return assign?.type==='AssignmentExpression'&&assign.operator==='='&&assign.left.name===hit.id.name&&
+   assign.right.type==='ObjectExpression'&&boundedClear(clear)&&
+   set?.type==='CallExpression'&&set.callee.type==='MemberExpression'&&set.callee.object.name===name&&
+   set.callee.property.name==='set'&&set.arguments.length===2&&set.arguments[0].name===get.arguments[0].name&&
+   set.arguments[1].name===hit.id.name&&(node===set||node===clear.right);
+ }
+ const returned=check?.consequent?.type==='BlockStatement'?check.consequent.body[0]:check?.consequent;
+ if(check?.type!=='IfStatement'||check.test.name!==hit.id.name||
+  returned?.type!=='ReturnStatement'||returned.argument?.name!==hit.id.name)return false;
  let accepted=false;
  visit(fn.body,statement=>{
   const sequence=statement.type==='ReturnStatement'?statement.argument:undefined;
@@ -389,10 +401,18 @@ export function compileGameFile(source,options={}){
  try{ast=parse(source,parseOptions);}catch(error){throw invalid('parse',error.message,error);}
  const {declarations,semanticExports,speedAnchors,owners}=indexDeclarations(ast,source);
  const effects=initializationEffects(ast,declarations,owners);
+ const sha256=createHash('sha256').update(source).digest('hex');
+ const reviewed1235=sha256==='c4e35a6b70f5a0d812f8151885d56ae80996f2ad825b2881b3b0230feceb2ea1';
  const selected=new Set(),features={},diagnostics=[],resolved=[];
  for(const [feature,baseline] of Object.entries(featureSymbols)){
   const anchor=feature==='levelSpeedCoefficient'&&speedAnchors.size===1?[...speedAnchors][0]:undefined;
   const symbol=semanticExports.get(feature)??symbols[feature]??anchor??baseline;
+  const fragmentTable=feature==='dungeonKeyFragmentRarityThresholds';
+  if(fragmentTable&&symbol===undefined&&(reviewed1235||sourceVersion==='1.0.1235')){
+   features[feature]=false;resolved.push([feature,'null']);
+   diagnostics.push({feature,code:'missingDeclaration',message:`missing mapping for ${feature}`});
+   continue;
+  }
   if(symbol===undefined)continue;
   // Collect independently: a failed root must not leak a partial closure into output.
   const closure=new Set();
@@ -417,6 +437,9 @@ export function compileGameFile(source,options={}){
   try{
    collect(symbol);
    for(const effect of effects){
+    // The reviewed browser startup enables placeholder items after connecting.
+    // The extracted rules keep the original offline default, which rejects invalid IDs.
+    if(reviewed1235&&effect.name==='uQ'&&effect.fn?.id?.name==='QQo'&&effect.start===144955)continue;
     if(declarations.get(effect.name).some(entry=>closure.has(entry))&&!closure.has(effect.owner)&&
      !lazyMemoWrite(effect,closure,declarations,owners)){
      const error=new Error(`omitted initialization writes ${effect.name} at ${effect.start} (initializer ${effect.owner?.start??'statement'})`);
@@ -427,12 +450,13 @@ export function compileGameFile(source,options={}){
    features[feature]=true;resolved.push([feature,symbol]);
   }catch(error){
    features[feature]=false;
+   if(fragmentTable)resolved.push([feature,'null']);
    diagnostics.push({feature,symbol,code:error.code??'unsupportedDeclaration',message:error.message,
     ...(error.dependency?{dependency:error.dependency}:{})});
   }
  }
  const metadata={...(sourceVersion===undefined?{}:{sourceVersion}),...(sourceUrl===undefined?{}:{sourceUrl}),
-  sha256:createHash('sha256').update(source).digest('hex')};
+  sha256};
  let outputName='__dviCompiledGameFile';
  while(declarations.has(outputName))outputName+='_';
  const ordered=[...selected].sort((left,right)=>left.start-right.start);

@@ -21,21 +21,22 @@ export const workModelSymbols1227=Object.freeze({
 export const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
 
 export function loadReplaySnapshot(snapshot,output,reviewedSources){
- const snapshotPath=path.resolve(snapshot),outputPath=path.resolve(output);
+ const snapshotPath=path.resolve(snapshot);
  const snapshotFile=statSync(snapshotPath,{bigint:true});
- function checkOutputPath(){
-  const outputFile=statSync(outputPath,{bigint:true,throwIfNoEntry:false});
-  assert.ok(!outputFile||snapshotFile.dev!==outputFile.dev||snapshotFile.ino!==outputFile.ino,
-   'The output path must differ from the input snapshot.');
- }
- checkOutputPath();
  const bundle=readFileSync(snapshotPath),sha256=digest(bundle);
  const reviewed=reviewedSources.find(candidate=>candidate.sha256===sha256);
  if(!reviewed){
   const expected=reviewedSources.map(candidate=>`${candidate.sourceVersion} (${candidate.sha256})`).join(', ');
   throw Error(`Unreviewed snapshot SHA-256 ${sha256}. Expected ${expected}.`);
  }
- return {source:bundle.toString('utf8'),sourceVersion:reviewed.sourceVersion,sourceUrl:reviewed.sourceUrl,sha256,checkOutputPath};
+ const outputPath=path.resolve(typeof output==='function'?output(reviewed):output);
+ function checkOutputPath(){
+  const outputFile=statSync(outputPath,{bigint:true,throwIfNoEntry:false});
+  assert.ok(!outputFile||snapshotFile.dev!==outputFile.dev||snapshotFile.ino!==outputFile.ino,
+   'The output path must differ from the input snapshot.');
+ }
+ checkOutputPath();
+ return {source:bundle.toString('utf8'),sourceVersion:reviewed.sourceVersion,sourceUrl:reviewed.sourceUrl,sha256,outputPath,checkOutputPath};
 }
 
 export function sequenceArgs(rawSeedCount,rawCounts,rawStartSeed){
