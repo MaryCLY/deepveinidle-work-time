@@ -445,13 +445,15 @@ test('fallback item memoization starts cold without accepting external cache wri
  }
 });
 
-test('the independent fragment table is required for 1.0.1235 and failed mappings stay explicit',async()=>{
+test('the independent fragment table is required for 1.0.1235 and 1.0.1236',async()=>{
  const source='export const dungeonKeyFragmentId=992; const thresholds={uncommon:.025,rare:.0025,epic:.00025,legendary:.000025};';
- const sourceVersion='1.0.1235',feature='dungeonKeyFragmentRarityThresholds';
- const compiled=compiler.compileGameFile(source,{sourceVersion,symbols:{[feature]:'thresholds'}});
- assert.equal(compiled.features[feature],true);
- assert.equal((await loadCompiled(compiled.code)).gameFile[feature].epic,.00025);
- for(const options of [{sourceVersion},{symbols:{[feature]:'missing'}}]){
+ const feature='dungeonKeyFragmentRarityThresholds';
+ for(const sourceVersion of ['1.0.1235','1.0.1236']){
+  const compiled=compiler.compileGameFile(source,{sourceVersion,symbols:{[feature]:'thresholds'}});
+  assert.equal(compiled.features[feature],true);
+  assert.equal((await loadCompiled(compiled.code)).gameFile[feature].epic,.00025);
+ }
+ for(const options of [{sourceVersion:'1.0.1235'},{sourceVersion:'1.0.1236'},{symbols:{[feature]:'missing'}}]){
   const result=compiler.compileGameFile(source,options);
   assert.ok(result.diagnostics.some(d=>d.feature===feature&&d.code==='missingDeclaration'));
   assert.equal((await loadCompiled(result.code)).gameFile[feature],null);

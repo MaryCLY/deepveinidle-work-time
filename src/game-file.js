@@ -403,12 +403,13 @@ export function compileGameFile(source,options={}){
  const effects=initializationEffects(ast,declarations,owners);
  const sha256=createHash('sha256').update(source).digest('hex');
  const reviewed1235=sha256==='c4e35a6b70f5a0d812f8151885d56ae80996f2ad825b2881b3b0230feceb2ea1';
+ const reviewed1236=sha256==='b7dab45ef9fc0292caaf1fe1964efaf5602287b2abbaaa39d6d696b6b7a57a26';
  const selected=new Set(),features={},diagnostics=[],resolved=[];
  for(const [feature,baseline] of Object.entries(featureSymbols)){
   const anchor=feature==='levelSpeedCoefficient'&&speedAnchors.size===1?[...speedAnchors][0]:undefined;
   const symbol=semanticExports.get(feature)??symbols[feature]??anchor??baseline;
   const fragmentTable=feature==='dungeonKeyFragmentRarityThresholds';
-  if(fragmentTable&&symbol===undefined&&(reviewed1235||sourceVersion==='1.0.1235')){
+  if(fragmentTable&&symbol===undefined&&(reviewed1235||reviewed1236||['1.0.1235','1.0.1236'].includes(sourceVersion))){
    features[feature]=false;resolved.push([feature,'null']);
    diagnostics.push({feature,code:'missingDeclaration',message:`missing mapping for ${feature}`});
    continue;
@@ -440,6 +441,7 @@ export function compileGameFile(source,options={}){
     // The reviewed browser startup enables placeholder items after connecting.
     // The extracted rules keep the original offline default, which rejects invalid IDs.
     if(reviewed1235&&effect.name==='uQ'&&effect.fn?.id?.name==='QQo'&&effect.start===144955)continue;
+    if(reviewed1236&&effect.name==='PV'&&effect.fn?.id?.name==='soe'&&effect.start===145656)continue;
     if(declarations.get(effect.name).some(entry=>closure.has(entry))&&!closure.has(effect.owner)&&
      !lazyMemoWrite(effect,closure,declarations,owners)){
      const error=new Error(`omitted initialization writes ${effect.name} at ${effect.start} (initializer ${effect.owner?.start??'statement'})`);

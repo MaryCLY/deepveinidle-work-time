@@ -7,7 +7,7 @@
 从 [GitHub Releases](https://github.com/MaryCLY/deepveinidle-work-time/releases) 安装 npm 包。
 
 ```sh
-pnpm add 'https://github.com/MaryCLY/deepveinidle-work-time/releases/download/v0.7.0/dvi-lab-work-time-0.7.0.tgz'
+pnpm add 'https://github.com/MaryCLY/deepveinidle-work-time/releases/download/v0.7.1/dvi-lab-work-time-0.7.1.tgz'
 ```
 
 使用 npm 的项目也可以用 `npm install` 安装同一地址。
@@ -47,7 +47,7 @@ for (const {feature, code, message} of diagnostics) {
 await writeFile('./generated-game.js', code);
 ```
 
-编译器接受游戏发布 bundle 或已提取的 ESM 源码。各版本映射及诊断见[游戏文件预处理文档](https://github.com/MaryCLY/deepveinidle-work-time/blob/v0.7.0/docs/game-file-check.md)。
+编译器接受游戏发布 bundle 或已提取的 ESM 源码。各版本映射及诊断见[游戏文件预处理文档](https://github.com/MaryCLY/deepveinidle-work-time/blob/v0.7.1/docs/game-file-check.md)。
 
 ## 计算任务
 
