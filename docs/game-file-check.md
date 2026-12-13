@@ -5,7 +5,8 @@
 - 检查必要声明、可提取依赖及被省略的外部初始化；每个能力独立收集诊断，单项失败不污染其他能力。
 - `reduce`／`reduceRight` 分别跟踪累加器、元素和源数组；只有回调始终返回未重绑的原累加器时，才将独立初值视为与源数组分离，其他回调保守保留源别名，通过外部累加器、元素或第四个回调参数修改已选声明时仍报告遗漏初始化。
 - 未发生属性改写的对象字面量方法按其函数体分析，普通方法绑定接收者 `this`，嵌套箭头沿用词法 `this`；已改写或未知的方法保留保守写入检查。空 Map／WeakMap 的命中即返回、计算后 set 并返回同一值可作为冷缓存提取；Map 在正整数容量上限处先 clear 的同类路径也适用，外部预填仍报告遗漏初始化。
-- 调用方构建脚本逐条打印 `diagnostics`，兼容性诊断不主动阻断生成产物。版本与SHA仅作追溯。
+- 客户端异步启动函数只检查能同步执行的部分，包括首次必经的 `await` 的操作数。条件等待可能被跳过，仍检查后续写入。模块自身等待异步初始化时，继续检查可能在模块就绪前执行的写入。
+- 调用方构建脚本逐条打印 `diagnostics`，兼容性诊断不主动阻断生成产物。版本与 SHA 仅作追溯。
 - 源码语法、输入参数等错误导致无法预处理时明确抛错，不返回伪造产物。
 - 预处理不执行游戏代码，不导入生成模块，不使用合成角色逐配方试跑。实际计算仍按使用分支检查必要能力并明确报错。
 - 这些检查不证明未来规则的精度或语义兼容性，也不作版本一致性检查。
@@ -18,7 +19,7 @@
 
 碎片使用 `dungeonKeyFragmentId`、`dungeonKeyFragmentChance(baseTicks, baseRarityMultiplier)` 和 `dungeonKeyFragmentRarityMultiplier(baseRarityMultiplier)`。基础刻数继续从 `dungeonKeyBaseTicks(job, xp)` 和 `levelXp(level)` 获取。`workRarityOverflow(over)` 返回普通采集速度溢出在寻宝倍率项上的增量。使用碎片规则的游戏文件在速率超过上限且计算品质时需要此能力。各项声明独立诊断，旧版游戏文件使用原有三种完整钥匙声明。
 
-1.0.1235 的碎片品质独立映射到 `dungeonKeyFragmentRarityThresholds`（压缩符号 `wao`）。表使用与 `rarityThresholds` 相同的四个累计阈值字段。1.0.1234 继续使用普通品质表。编译器对已识别的 1.0.1235 缺失映射、或显式映射提取失败分别报告诊断，运行时在计算碎片占包时校验表值。
+当原生碎片抽取另传品质表时，映射 `dungeonKeyFragmentRarityThresholds`。表使用与 `rarityThresholds` 相同的四个累计阈值字段。编译器识别到独立表缺少映射或显式映射失败时，报告诊断并将该能力标为 `null`，以免误用普通品质表。只提供声明的 ESM 需导出所用的独立表。运行时只在碎片可能掉落且需要估算占包时读取该表。
 
 ## 炼金声明
 
@@ -26,7 +27,7 @@
 
 炼金能力包括启用开关 `alchemyFeatures`、规则配置 `alchemyConfig`、动作与精华物品映射 `alchemyJobId`、`alchemyOutputItem`、原料等级与基础进度 `alchemyInputLevel`、`alchemyBaseProgress`，以及 `alchemyYield`、`alchemyBossYield`、`alchemyBossSpeed`。各项沿用独立诊断。新版压缩符号应按对应源码核对。
 
-正式服 1.0.1235 的完整映射见 [1.0.1235 符号表](../scripts/game-1.0.1235-symbols.mjs)。物品查询保留原生的离线默认模式，合法及强化物品按原声明查询，非法 ID 抛错。编译器仅对该 SHA-256 下经核对的联网启动开关写入设例外。首次调用按需填充查询缓存，其余外部缓存写入仍按初始化规则审计。 [正式服客户端](https://deepveinidle.com/assets/index-BpsmCjz-.js)
+正式服 1.0.1235 的完整映射见 [1.0.1235 符号表](../scripts/game-1.0.1235-symbols.mjs)。物品查询保留原生的离线默认模式，合法及强化物品按原声明查询，非法 ID 抛错。首次调用按需填充查询缓存，其余外部缓存写入仍按初始化规则审计。 [正式服客户端](https://deepveinidle.com/assets/index-BpsmCjz-.js)
 
 坩埚制钥匙用 `crucibleRecipes` 提供单独的配方表，`crucibleLevelReq(job, tier)` 获取品质门槛，`crucibleEssence(tier)` 获取精华的物品 ID 和数量。`withRarity` 编码输入碎片和输出钥匙的品质。
 

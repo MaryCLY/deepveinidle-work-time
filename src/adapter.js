@@ -1,6 +1,8 @@
+export class MissingCapabilityError extends Error {}
+
 export function requireCapability(valid,feature,capability){
  if(valid)return;
- const error=Error(`invalidGameAdapter: ${feature} requires ${capability}`);
+ const error=new MissingCapabilityError(`invalidGameAdapter: ${feature} requires ${capability}`);
  error.feature=feature;error.capability=capability;throw error;
 }
 

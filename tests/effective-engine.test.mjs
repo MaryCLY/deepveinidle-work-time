@@ -238,6 +238,36 @@ function gatheringOptions(count,{capacity=4,skill={},task:patch={}}={}){
   environment:{tick:0,worldRarityBonus:0},task:task({discard:false,count,...patch})};
 }
 
+test('missing route or capacity rules preserve work, materials and products',()=>{
+ const job={...recipe,inputs:[{itemId:7,qty:2}]};
+ for(const capability of ['walkPath','item']){
+  const engine=createWorkTimeEngine(gatheringGame({recipes:[job],[capability]:undefined}));
+  const options=gatheringOptions(7),full=engine.estimateTaskTime(options);
+  for(const result of [full,engine.estimateBatchTime(options)]){
+   assert.equal(result.status,'unknownTime');
+   assert.equal(result.seconds,null);
+   assert.equal(result.capability,capability);
+   close(result.workSeconds,21);
+  }
+  assert.deepEqual(full.materials,{7:14});
+  assert.deepEqual(full.products,{1:14});
+ }
+});
+
+test('unexpected rule errors and invalid logistics results remain explicit',()=>{
+ for(const [build,feature,estimate] of [
+  [gatheringGame,'estimateBatchTime.route',engine=>engine.estimateBatchTime(gatheringOptions(7))],
+  [alchemyGame,'estimateAlchemyTime.route',engine=>engine.estimateAlchemyTime(alchemyOptions())],
+  [crucibleGame,'estimateBatchTime.crucibleRoute',engine=>engine.estimateTaskTime(crucibleOptions())],
+ ]){
+  const failure=Object.assign(Error('path lookup failed'),{feature,capability:'walkPath'});
+  const engine=createWorkTimeEngine(build({walkPath:()=>{throw failure;}}));
+  assert.throws(()=>estimate(engine),error=>error===failure);
+ }
+ const invalid=createWorkTimeEngine(gatheringGame({item:()=>({})}));
+ assert.throws(()=>invalid.estimateTaskTime(gatheringOptions(7)),/invalidResult/);
+});
+
 test('forced key rolls use the character multiplier and occupy distinct stacks outside expected products',()=>{
  const engine=createWorkTimeEngine(gatheringGame({
   dungeonKeyTier:()=>({finds:[{itemId:8,chance:1/12},{itemId:9,chance:1/12},{itemId:99,chance:1/12}]}),
@@ -370,7 +400,17 @@ test('failed gathering actions never add fragment stacks',()=>{
 
 test('partial fragment declarations cannot fall back to the old key model',()=>{
  const engine=createWorkTimeEngine(gatheringGame({dungeonKeyFragmentId:992}));
- assert.throws(()=>engine.estimateBatchTime(gatheringOptions(7)),error=>error.capability==='dungeonKeyFragmentChance');
+ const result=engine.estimateBatchTime(gatheringOptions(7));
+ assert.equal(result.status,'unknownTime');
+ assert.equal(result.capability,'dungeonKeyFragmentChance');
+ close(result.workSeconds,21);
+});
+
+test('a zero fragment chance needs no fragment item, quality rules or earring',()=>{
+ const engine=createWorkTimeEngine(gatheringGame({dungeonKeyFragmentChance:()=>0,dungeonKeyFragmentRarityThresholds:null}));
+ const result=engine.estimateTaskTime(gatheringOptions(7,{skill:{keyDropMultiplier:undefined}}));
+ assert.equal(result.status,'ok');
+ assert.equal(result.batchCapacity,4);
 });
 
 test('independent fragment thresholds change pack logistics without changing regular output quality',()=>{
@@ -380,14 +420,16 @@ test('independent fragment thresholds change pack logistics without changing reg
  const engineFor=patch=>createWorkTimeEngine(gatheringGame({...fragmentRules,recipes:[job],
   itemSupportsRarity:id=>id===1,dungeonKeyFragmentChance:()=>1,rarityThresholds:ordinary,...patch}));
  const options=gatheringOptions(20);
- const legacy=engineFor({});
- const latest=engineFor({dungeonKeyFragmentRarityThresholds:fragment});
- assert.deepEqual(latest.workQualities(options),legacy.workQualities(options));
- assert.ok(latest.estimateBatchTime(options).batchCapacity<legacy.estimateBatchTime(options).batchCapacity);
- for(const patch of [{source:{sourceVersion:'1.0.1235'}},{dungeonKeyFragmentRarityThresholds:null},
-  {dungeonKeyFragmentRarityThresholds:{...fragment,epic:.2}}]){
-  assert.throws(()=>engineFor(patch).estimateBatchTime(options),
-   error=>error.capability==='dungeonKeyFragmentRarityThresholds');
+ const shared=engineFor({source:{sourceVersion:'1.0.1235'}});
+ const independent=engineFor({dungeonKeyFragmentRarityThresholds:fragment});
+ assert.deepEqual(independent.workQualities(options),shared.workQualities(options));
+ assert.ok(independent.estimateBatchTime(options).batchCapacity<shared.estimateBatchTime(options).batchCapacity);
+ for(const dungeonKeyFragmentRarityThresholds of [null,{...fragment,epic:.2}]){
+  const result=engineFor({dungeonKeyFragmentRarityThresholds}).estimateTaskTime(options);
+  assert.equal(result.status,'unknownTime');
+  assert.equal(result.capability,'dungeonKeyFragmentRarityThresholds');
+  close(result.workSeconds,60);
+  assert.deepEqual(result.products,{1:15,1001:5});
  }
 });
 
@@ -508,8 +550,8 @@ test('deterministic gathering preserves an exact maximum-safe integer capacity',
 
 test('retained gathering logistics require drop inputs',()=>{
  const engine=createWorkTimeEngine(gatheringGame({dungeonKeyTier:undefined}));
- assert.throws(()=>engine.estimateBatchTime(gatheringOptions(7)),error=>error.capability==='dungeonKeyTier');
- const invalid=createWorkTimeEngine(gatheringGame());
+ assert.equal(engine.estimateBatchTime(gatheringOptions(7)).capability,'dungeonKeyTier');
+ const invalid=createWorkTimeEngine(gatheringGame(fragmentRules));
  assert.throws(()=>invalid.estimateBatchTime(gatheringOptions(7,{skill:{keyDropMultiplier:.5}})),/invalidWorkConfiguration/);
  assert.equal(engine.estimateBatchTime(gatheringOptions(7,{task:{discard:true}})).batches,0);
  const thieving=createWorkTimeEngine(game({recipes:[{...recipe,skill:'thieving'}]}));
@@ -775,6 +817,21 @@ test('alchemy preserves independent results when movement is missing or the site
  assert.equal(missing.status,'unknownTime');assert.equal(missing.workSeconds,null);assert.equal(missing.quantity,22);
  const full=engine.estimateAlchemyTime(alchemyOptions({itemId:1002},{},{capacity:1,strideSpeed:1000}));
  assert.equal(full.status,'unreachable');assert.equal(full.seconds,null);
+});
+
+test('alchemy preserves confirmed yields when a timing rule is unavailable',()=>{
+ const small=createWorkTimeEngine(alchemyGame({item:undefined})).estimateAlchemyTime(alchemyOptions({count:27}));
+ assert.equal(small.status,'ok');
+ assert.equal(small.batches,1);
+ for(const capability of ['item','alchemyBaseProgress']){
+  const engine=createWorkTimeEngine(alchemyGame({[capability]:undefined}));
+  const result=engine.estimateAlchemyTime(alchemyOptions());
+  assert.equal(result.status,'unknownTime');
+  assert.equal(result.capability,capability);
+  assert.equal(result.seconds,null);
+  assert.deepEqual(result.materials,{1:28});
+  assert.deepEqual(result.products,{775:22});
+ }
 });
 
 test('alchemy preserves work and yield when a route-only game capability is missing',()=>{

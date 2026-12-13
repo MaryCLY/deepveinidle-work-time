@@ -133,8 +133,7 @@ export function createWorkTimeEngine(game={}){
  }
  function usesKeyFragments(){
   return game.dungeonKeyFragmentId!==undefined||game.dungeonKeyFragmentChance!==undefined
-   ||game.dungeonKeyFragmentRarityMultiplier!==undefined||game.dungeonKeyFragmentRarityThresholds!==undefined
-   ||game.source?.sourceVersion==='1.0.1235';
+   ||game.dungeonKeyFragmentRarityMultiplier!==undefined||game.dungeonKeyFragmentRarityThresholds!==undefined;
  }
  function rarity(context,environment){
   const {job}=context,feature='workQualities',thresholds=rarityThresholds(feature);
@@ -181,20 +180,25 @@ export function createWorkTimeEngine(game={}){
  }
  function dungeonKeyRolls(context,environment,feature){
   const {job,skill}=context;
+  function adjustedChance(chance){
+   probability(chance);
+   if(chance===0)return 0;
+   if(!validNumber(skill.keyDropMultiplier)||skill.keyDropMultiplier<1)throw Error('invalidWorkConfiguration');
+   return Math.min(1,chance*skill.keyDropMultiplier);
+  }
   if(usesKeyFragments()){
-   const fragmentId=game.dungeonKeyFragmentId;
-   requireCapability(Number.isSafeInteger(fragmentId)&&fragmentId>=0,feature,'dungeonKeyFragmentId');
    const baseTicks=dungeonKeyBaseTicks(context,feature);
    const multiplier=rarityMultiplier(context,environment,feature);
-   const chance=probability(callRule(game,'dungeonKeyFragmentChance',feature,baseTicks,multiplier));
+   const chance=adjustedChance(callRule(game,'dungeonKeyFragmentChance',feature,baseTicks,multiplier));
+   if(chance===0)return [];
+   const fragmentId=game.dungeonKeyFragmentId;
+   requireCapability(Number.isSafeInteger(fragmentId)&&fragmentId>=0,feature,'dungeonKeyFragmentId');
    const fragmentMultiplier=callRule(game,'dungeonKeyFragmentRarityMultiplier',feature,multiplier);
    if(!validNumber(fragmentMultiplier))throw Error('invalidResult');
-   const independent=game.dungeonKeyFragmentRarityThresholds!==undefined||game.source?.sourceVersion==='1.0.1235';
-   if(chance===0&&!independent)return [];
+   const independent=game.dungeonKeyFragmentRarityThresholds!==undefined;
    const thresholds=rarityThresholds(feature,independent?'dungeonKeyFragmentRarityThresholds':'rarityThresholds');
-   if(chance===0)return [];
    const qualities=rarityDistribution(thresholds,fragmentMultiplier);
-   return [{outcomes:qualityOutputs(fragmentId,qualities,feature),units:1,chance:Math.min(1,chance*skill.keyDropMultiplier)}];
+   return [{outcomes:qualityOutputs(fragmentId,qualities,feature),units:1,chance}];
   }
   const tier=callRule(game,'dungeonKeyTier',feature,job.levelReq);
   if(!Array.isArray(tier?.finds))throw Error('invalidResult');
@@ -203,13 +207,12 @@ export function createWorkTimeEngine(game={}){
   const multiplier=rarityMultiplier(context,environment,feature);
   return Array.from(tier.finds,find=>{
    const id=itemId(find?.itemId);
-   const chance=probability(callRule(game,'dungeonKeyChance',feature,find,baseTicks,multiplier));
-   return singleItemRoll(id,Math.min(1,chance*skill.keyDropMultiplier));
+   const chance=adjustedChance(callRule(game,'dungeonKeyChance',feature,find,baseTicks,multiplier));
+   return singleItemRoll(id,chance);
   });
  }
  function successfulGatheringRolls(context,environment){
-  const {job,skill}=context,feature='estimateBatchTime.gatheringDrops';
-  if(!validNumber(skill.keyDropMultiplier)||skill.keyDropMultiplier<1)throw Error('invalidWorkConfiguration');
+  const {job}=context,feature='estimateBatchTime.gatheringDrops';
   const main=context.mainOutputs??qualityOutputs(job.output.itemId,mainQualities(context,environment),'estimateWorkExpectation.products');
   const rolls=[{outcomes:main,units:job.output.qty,chance:1}];
   if(job.bonus){

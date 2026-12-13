@@ -445,15 +445,59 @@ test('fallback item memoization starts cold without accepting external cache wri
  }
 });
 
-test('the independent fragment table is required for 1.0.1235 and 1.0.1236',async()=>{
- const source='export const dungeonKeyFragmentId=992; const thresholds={uncommon:.025,rare:.0025,epic:.00025,legendary:.000025};';
- const feature='dungeonKeyFragmentRarityThresholds';
- for(const sourceVersion of ['1.0.1235','1.0.1236']){
-  const compiled=compiler.compileGameFile(source,{sourceVersion,symbols:{[feature]:'thresholds'}});
-  assert.equal(compiled.features[feature],true);
-  assert.equal((await loadCompiled(compiled.code)).gameFile[feature].epic,.00025);
+test('offline item and alchemy rules stay usable when client startup changes after suspension',async()=>{
+ for(const [flag,rate,startup] of [['x',.05,'if (prepare(), await connect()) return;'],
+  ['renamed',.07,'const connected = await connect(); if (!connected) return;']]){
+  const source=`let ${flag}=false;
+  function start(value=true){${flag}=value}
+  export function item(id){
+   if(id===1)return {id,value:20};
+   if(${flag})return {id,value:0};
+   throw Error('unknown item');
+  }
+  export const alchemyYield=id=>item(id).value;
+  export const dungeonKeyFragmentChance=ticks=>ticks*${rate};
+  async function boot(){${startup} start()} boot();`;
+  const {gameFile}=await loadCompiled(compiler.compileGameFile(source).code);
+  assert.equal(gameFile.alchemyYield(1),20);
+  assert.throws(()=>gameFile.item(2),/unknown item/);
+  assert.equal(gameFile.dungeonKeyFragmentChance(2),2*rate);
  }
- for(const options of [{sourceVersion:'1.0.1235'},{sourceVersion:'1.0.1236'},{symbols:{[feature]:'missing'}}]){
+});
+
+test('writes that can run during module initialization isolate the affected rules',async()=>{
+ for(const init of [
+  'async function boot(){if(change(),await connect())return} boot()',
+  'async function boot(){await connect(change())} boot()',
+  'async function boot(){if(ready)await connect();change()} boot()',
+  'async function boot(){await connect();change()} await boot()',
+  'async function boot(){await connect();change()} boot();await 0',
+ ]){
+  const result=compiler.compileGameFile(`export const recipes=[]; export const tickMs=600;
+   function change(){recipes.push({id:1})} ${init}`);
+  assert.ok(result.diagnostics.some(d=>d.feature==='recipes'&&d.code==='externalInitialization'),init);
+  assert.equal((await loadCompiled(result.code)).gameFile.tickMs,600);
+ }
+});
+
+test('the native fragment roll determines whether a separate table is required',async()=>{
+ const source=`const id=992, encode=(id,tier)=>id+1000*tier, mult=Math.sqrt;
+ const thresholds={uncommon:.025,rare:.0025,epic:.00025,legendary:.000025};
+ function drop(value){return encode(id,roll(value,0,mult(value),thresholds))}`;
+ const feature='dungeonKeyFragmentRarityThresholds';
+ const symbols={dungeonKeyFragmentId:'id',withRarity:'encode',dungeonKeyFragmentRarityMultiplier:'mult'};
+ const compiled=compiler.compileGameFile(source,{symbols:{...symbols,[feature]:'thresholds'}});
+ assert.equal((await loadCompiled(compiled.code)).gameFile[feature].epic,.00025);
+ const shared=compiler.compileGameFile(source.replace(',thresholds)',')'),{symbols,sourceVersion:'1.0.1235'});
+ assert.equal((await loadCompiled(shared.code)).gameFile[feature],undefined);
+ const baseline=`const Jc=(id,tier)=>id+1000*tier, yl={}, table={};
+  export const dungeonKeyFragmentId=992;
+  function drop(value){const factor=Math.sqrt(value);return Jc(dungeonKeyFragmentId,roll(value,0,factor,table))}`;
+ const separate=compiler.compileGameFile(baseline);
+ assert.equal((await loadCompiled(separate.code)).gameFile[feature],null);
+ const ordinary=compiler.compileGameFile(baseline.replace('factor,table','factor,yl'));
+ assert.equal((await loadCompiled(ordinary.code)).gameFile[feature],undefined);
+ for(const options of [{symbols},{symbols:{...symbols,[feature]:'missing'}}]){
   const result=compiler.compileGameFile(source,options);
   assert.ok(result.diagnostics.some(d=>d.feature===feature&&d.code==='missingDeclaration'));
   assert.equal((await loadCompiled(result.code)).gameFile[feature],null);

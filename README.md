@@ -7,7 +7,7 @@
 从 [GitHub Releases](https://github.com/MaryCLY/deepveinidle-work-time/releases) 安装 npm 包。
 
 ```sh
-pnpm add 'https://github.com/MaryCLY/deepveinidle-work-time/releases/download/v0.7.1/dvi-lab-work-time-0.7.1.tgz'
+pnpm add 'https://github.com/MaryCLY/deepveinidle-work-time/releases/download/v0.7.2/dvi-lab-work-time-0.7.2.tgz'
 ```
 
 使用 npm 的项目也可以用 `npm install` 安装同一地址。
@@ -47,7 +47,7 @@ for (const {feature, code, message} of diagnostics) {
 await writeFile('./generated-game.js', code);
 ```
 
-编译器接受游戏发布 bundle 或已提取的 ESM 源码。各版本映射及诊断见[游戏文件预处理文档](https://github.com/MaryCLY/deepveinidle-work-time/blob/v0.7.1/docs/game-file-check.md)。
+编译器接受游戏发布 bundle 或已提取的 ESM 源码。版本和摘要用于追溯来源。初始化检查只关心会改变所选规则的写入，单项提取失败会列入 `diagnostics`，其余能力仍可使用。各版本映射及诊断见[游戏文件预处理文档](https://github.com/MaryCLY/deepveinidle-work-time/blob/v0.7.2/docs/game-file-check.md)。
 
 ## 计算任务
 
@@ -77,7 +77,8 @@ const result = engine.estimateTaskTime({
 - `tier` 取 0–4，默认为 0。采集用目标品质，制造和升级用输入品质。多分支升级需提供编码后的 `inputItemId`。
 - `siteId` 可指定工作点。采集可设 `discard: true` 丢弃产物。丢弃采集产物、偷窃和升级时跳过物流。
 - 保留产物的无材料采矿、钓鱼和伐木按配方副产物、钥匙或钥匙碎片、技能宠物的占包估算往返时间。提供对应技能的 `keyDropMultiplier`（1 表示没有钥匙掉率加成）、计算掉率所需的品质属性及 `environment`。钥匙碎片按品质分别堆叠，计入采集占包。
-- 正式服 1.0.1235 使用独立的碎片品质表。新版资源构建时需映射 `dungeonKeyFragmentRarityThresholds`。寻钥耳环作用于 `keyDropMultiplier`，碎片品质使用基础稀有倍率。
+- 游戏单独指定碎片品质表时，映射 `dungeonKeyFragmentRarityThresholds`。寻钥耳环作用于 `keyDropMultiplier`，碎片品质使用基础稀有倍率。掉率为零时无需查询碎片品质。
+- 缺少寻路或占包所需的游戏规则时，批次与完整任务估算返回 `unknownTime` 和缺失的 `capability`。已知的工作耗时、材料和产物仍可读取。
 - 使用含速度溢出规则的游戏文件时，采集主产物和适用的配方副产物按溢出后的寻宝倍率计算品质。每 Tick 的行动成功率最高为 1。
 
 实例方法均接收 `{character, task, environment}`。

@@ -369,7 +369,9 @@ test('logistics skip unused mount swift site-index and zero-distance path capabi
  const game=adapter();delete game.tool;delete game.brewStrength;delete game.swiftSpeedBonus;delete game.world.siteById;
  const work=createWorkTimeEngine(game),options={job:craft(),count:1,player:player(),actionSeconds:2};
  near(work.estimateBatchTime(options).seconds,11);
- assert.throws(()=>work.estimateBatchTime({...options,siteId:10}),error=>error.feature==='estimateBatchTime.route'&&error.capability==='world.siteById.get');
+ const missingSite=work.estimateBatchTime({...options,siteId:10});
+ assert.equal(missingSite.status,'unknownTime');
+ assert.equal(missingSite.capability,'world.siteById.get');
  assert.throws(()=>work.estimateBatchTime({...options,player:{...player(),equipment:{...player().equipment,mount:1}}}),error=>error.feature==='estimateBatchTime.movement'&&error.capability==='tool');
  assert.throws(()=>work.estimateBatchTime({...options,player:{...player(),brews:{swift:200},brewTier:{swift:0}}}),/invalidGameAdapter.*estimateBatchTime.movement.*swiftSpeedBonus/);
  const adjacent=adapter(0);delete adjacent.walkPath;
@@ -389,7 +391,10 @@ test('used malformed adapter results fail explicitly without blocking unrelated 
  assert.throws(()=>badRarity.estimateWorkExpectation({job:gather(),quantity:1,player:player(),tick:100}),/invalidResult/);
  const missingWorld=createWorkTimeEngine({...adapter(),world:null});
  assert.equal(missingWorld.workActionSeconds(craft()),1.2);
- assert.throws(()=>missingWorld.estimateBatchTime({job:craft(),count:1,player:player(),actionSeconds:2}),error=>error.feature==='estimateBatchTime.route'&&error.capability==='world.sites');
+ const result=missingWorld.estimateBatchTime({job:craft(),count:1,player:player(),actionSeconds:2});
+ assert.equal(result.status,'unknownTime');
+ assert.equal(result.capability,'world.sites');
+ assert.equal(result.workSeconds,2);
 });
 
 test('caught waiting rejects damaged stun values only when that wait is relevant',()=>{

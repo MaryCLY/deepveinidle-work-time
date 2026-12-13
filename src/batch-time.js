@@ -1,5 +1,5 @@
 import {gatheringSkills} from './domain.js';
-import {callRule,requireCapability,tickMilliseconds} from './adapter.js';
+import {callRule,requireCapability,tickMilliseconds,MissingCapabilityError} from './adapter.js';
 
 // The phase transitions in pN / RN / WOo of the reviewed 1.0.1214 snapshot.
 // This is an analytical approximation: initial pack is empty, all materials are
@@ -122,7 +122,7 @@ function estimateCrucibleTime(jobId,siteId,workSeconds,player){
  let route;
  try{route=crucibleRoute(jobId,siteId);}
  catch(error){
-  if(error?.feature!==crucibleRouteFeature)throw error;
+  if(!(error instanceof MissingCapabilityError)||error.feature!==crucibleRouteFeature)throw error;
   return {...unknown(workSeconds,'workLocation',sourceVersion),capability:error.capability};
  }
  if(!route)return unknown(workSeconds,'workLocation',sourceVersion);
@@ -252,8 +252,15 @@ function estimateBatchTime({job,tier=0,count,player,actionSeconds,discard=false,
  if(crucible)return estimateCrucibleTime(job.id,siteId,workSeconds,player);
  if((discard&&gatheringSkills.includes(job.skill))||job.skill==='thieving'||job.upgrade)return {...base,status:'ok',seconds:workSeconds,overheadSeconds:0,batches:0,batchCapacity:null};
  const travel=resolveMovement?resolveMovement(player):movement(player);if(!travel)return unknown(workSeconds,'movementConfiguration');
- const route=workRoute(job.id,siteId);if(!route)return unknown(workSeconds,'workLocation');
- const batchCapacity=resolveCapacity?resolveCapacity(travel.slots):capacity(job,tier,travel.slots);
+ let route,batchCapacity;
+ try{
+  route=workRoute(job.id,siteId);if(!route)return unknown(workSeconds,'workLocation');
+  batchCapacity=resolveCapacity?resolveCapacity(travel.slots):capacity(job,tier,travel.slots);
+ }catch(error){
+  if(!(error instanceof MissingCapabilityError))throw error;
+  const reason=!route?'workLocation':resolveCapacity?'gatheringDrops':'inventoryCapacity';
+  return {...unknown(workSeconds,reason),capability:error.capability};
+ }
  if(batchCapacity<=0)return {...base,status:'unreachable',seconds:null,overheadSeconds:null,batches:null,batchCapacity};
  const {batches,...walks}=batchWalks(route,travel.strideSpeed,Math.ceil(count),batchCapacity);
  if(!Array.isArray(job.inputs))throw Error('invalidJob');

@@ -1,4 +1,4 @@
-import {callRule,requireCapability,tickMilliseconds} from './adapter.js';
+import {callRule,requireCapability,tickMilliseconds,MissingCapabilityError} from './adapter.js';
 import {createWorkRouteResolver,walkBatchRoute} from './batch-time.js';
 
 const feature='estimateAlchemyTime';
@@ -77,19 +77,28 @@ export function createAlchemyEstimator(game){
   if(!identifier(movement?.capacity))return {...yields,status:'unknownTime',reason:'movementConfiguration'};
   if(movement.capacity<2)return {...yields,status:'unreachable',reason:'inventoryCapacity'};
 
-  const item=rule('item',itemId);
-  if(typeof item?.stackable!=='boolean')throw Error('invalidResult: alchemy input item');
-  const maxPerTick=game.alchemyConfig.maxPerTick;
-  requireCapability(positiveInteger(maxPerTick),feature,'alchemyConfig.maxPerTick');
-  const baseProgress=rule('alchemyBaseProgress',itemId);
-  const productSpeed=boss?rule('alchemyBossSpeed',skill.level):1;
-  if(!positiveInteger(baseProgress)||!positiveNumber(productSpeed))throw Error('invalidResult: alchemy progress');
-  const speed=skill.dissolveSpeedMultiplier*productSpeed;
-  const threshold=Math.max(1,Math.round(baseProgress/speed));
-  if(!positiveNumber(speed)||!positiveInteger(threshold))throw Error('invalidResult: alchemy threshold');
-  const batchSize=item.stackable?count:movement.capacity-1;
-  const {workTicks,batches}=batchWork(count,batchSize,skill.progressPerTick,threshold,maxPerTick);
-  const tickSeconds=tickMilliseconds(game,feature)/1000;
+  let workTicks,batches,tickSeconds;
+  try{
+   let batchSize=count;
+   if(count>movement.capacity-1){
+    const item=rule('item',itemId);
+    if(typeof item?.stackable!=='boolean')throw Error('invalidResult: alchemy input item');
+    if(!item.stackable)batchSize=movement.capacity-1;
+   }
+   const maxPerTick=game.alchemyConfig.maxPerTick;
+   requireCapability(positiveInteger(maxPerTick),feature,'alchemyConfig.maxPerTick');
+   const baseProgress=rule('alchemyBaseProgress',itemId);
+   const productSpeed=boss?rule('alchemyBossSpeed',skill.level):1;
+   if(!positiveInteger(baseProgress)||!positiveNumber(productSpeed))throw Error('invalidResult: alchemy progress');
+   const speed=skill.dissolveSpeedMultiplier*productSpeed;
+   const threshold=Math.max(1,Math.round(baseProgress/speed));
+   if(!positiveNumber(speed)||!positiveInteger(threshold))throw Error('invalidResult: alchemy threshold');
+   ({workTicks,batches}=batchWork(count,batchSize,skill.progressPerTick,threshold,maxPerTick));
+   tickSeconds=tickMilliseconds(game,feature)/1000;
+  }catch(error){
+   if(!(error instanceof MissingCapabilityError))throw error;
+   return {...yields,status:'unknownTime',reason:'alchemyTiming',capability:error.capability};
+  }
   const workSeconds=seconds(workTicks,tickSeconds);
   const computed={...yields,workSeconds,batches};
   if(!positiveNumber(movement.strideSpeed))return {...computed,status:'unknownTime',reason:'movementConfiguration'};
@@ -100,7 +109,7 @@ export function createAlchemyEstimator(game){
    if(!identifier(jobId))throw Error('invalidResult: alchemy job');
    route=resolveRoute(jobId,siteId);
   }catch(error){
-   if(error?.feature!==routeFeature)throw error;
+   if(!(error instanceof MissingCapabilityError)||error.feature!==routeFeature)throw error;
    return {...computed,status:'unknownTime',reason:'workLocation',capability:error.capability};
   }
   if(!route)return {...computed,status:'unknownTime',reason:'workLocation'};

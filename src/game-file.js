@@ -120,12 +120,44 @@ const mutatingMethods=new Set(['add','clear','copyWithin','delete','fill','pop',
 const iterationMethods=new Set(['every','filter','find','findIndex','findLast','findLastIndex',
  'flatMap','forEach','map','reduce','reduceRight','some']);
 
-function initializationEffects(ast,declarations,owners){
+// Only an unconditional suspension ends synchronous client startup. The
+// operand itself runs before suspension, including any calls in a sequence.
+function beforeAwait(expression){
+ if(expression?.type==='AwaitExpression')return [expression.argument];
+ if(expression?.type!=='SequenceExpression')return;
+ const prefix=[];
+ for(const part of expression.expressions){
+  const cut=beforeAwait(part);
+  if(cut)return [...prefix,...cut];
+  prefix.push(part);
+ }
+}
+
+function synchronousBody(body){
+ if(body.type!=='BlockStatement')return beforeAwait(body)??[body];
+ const prefix=[];
+ for(const statement of body.body){
+  if(statement.type==='VariableDeclaration'){
+   for(const declaration of statement.declarations){
+    const cut=beforeAwait(declaration.init);
+    if(cut)return [...prefix,...cut];
+    prefix.push(declaration);
+   }
+  }else{
+   const cut=beforeAwait(statement.type==='IfStatement'?statement.test:statement.expression);
+   if(cut)return [...prefix,...cut];
+   prefix.push(statement);
+  }
+ }
+ return prefix;
+}
+
+function inspectModule(ast,declarations,owners,symbols){
  const scope=analyze(ast,{ecmaVersion:2024,sourceType:'module'});
  const moduleScope=scope.scopes.find(candidate=>candidate.type==='module');
  const moduleVariables=new Set(moduleScope.variables),variables=new WeakMap(),effects=[],assignedAliases=new Map();
  const thisBinding=Symbol('this'),modifiedObjects=new Set();
- let executingFunction;
+ let executingFunction,synchronousOnly=false,independentFragments=false;
  for(const current of scope.scopes)for(const variable of current.variables){
   for(const identifier of variable.identifiers)variables.set(identifier,variable);
   for(const reference of variable.references)variables.set(reference.identifier,variable);
@@ -172,8 +204,19 @@ function initializationEffects(ast,declarations,owners){
   }else if(node.type==='MemberExpression')record(roots(node.object,environment),owner,node);
   else for(const child of children(node))assignment(child,owner,environment);
  }
- // A changed object cannot be resolved from its original literal methods.
+ // Use the actual fragment roll when the caller omitted its table mapping.
+ // Bindings distinguish minified module symbols from shadowing locals.
+ const refersTo=(node,feature)=>node?.type==='Identifier'&&variables.get(node)?.scope===moduleScope&&node.name===symbols[feature];
  visit(ast,node=>{
+  if(!symbols.dungeonKeyFragmentRarityThresholds&&node.type==='CallExpression'&&
+   refersTo(node.callee,'withRarity')&&refersTo(node.arguments[0],'dungeonKeyFragmentId')){
+   const roll=node.arguments[1];
+   const table=roll?.type==='CallExpression'?roll.arguments[3]:undefined;
+   if(table&&!refersTo(table,'rarityThresholds')&&!(table.name==='undefined'&&!variables.has(table))){
+    independentFragments=true;
+   }
+  }
+  // A changed object cannot be resolved from its original literal methods.
   const target=node.type==='AssignmentExpression'?node.left:
    node.type==='UpdateExpression'||node.type==='UnaryExpression'&&node.operator==='delete'?node.argument:undefined;
   if(target?.type==='MemberExpression')for(const name of roots(target.object,new Map()))modifiedObjects.add(name);
@@ -221,7 +264,11 @@ function initializationEffects(ast,declarations,owners){
   // tracks possible mutation targets without interpreting property values.
   fn.params.forEach((parameter,index)=>bind(parameter,args[index]??new Set()));
   const previous=executingFunction;executingFunction=fn;
-  try{scan(fn.body,owner,local,nextStack);}finally{executingFunction=previous;}
+  try{
+   if(fn.async&&synchronousOnly){
+    for(const part of synchronousBody(fn.body))scan(part,owner,local,nextStack);
+   }else scan(fn.body,owner,local,nextStack);
+  }finally{executingFunction=previous;}
  }
  function preservesAccumulator(callback){
   const parameter=callback?.params[0];
@@ -294,7 +341,15 @@ function initializationEffects(ast,declarations,owners){
   }
   for(const child of children(node))scan(child,owner,environment,stack);
  }
- for(const statement of ast.body){
+ // A top-level wait can make a previously scheduled continuation part of
+ // module initialization. Keep checking those calls in full.
+ function moduleWait(node){
+  if(['FunctionDeclaration','FunctionExpression','ArrowFunctionExpression'].includes(node.type))return false;
+  return node.type==='AwaitExpression'||node.type==='ForOfStatement'&&node.await||children(node).some(moduleWait);
+ }
+ const lastWait=ast.body.findLastIndex(moduleWait);
+ for(const [index,statement] of ast.body.entries()){
+  synchronousOnly=index>lastWait;
   const node=statement.type==='ExportNamedDeclaration'||statement.type==='ExportDefaultDeclaration'?statement.declaration:statement;
   if(!node)continue;
   if(node.type==='VariableDeclaration')for(const declarator of node.declarations){
@@ -303,7 +358,7 @@ function initializationEffects(ast,declarations,owners){
    scan(declarator.id,owners.get(declarator));
   }else if(node.type!=='FunctionDeclaration')scan(node,owners.get(node));
  }
- return effects;
+ return {effects,independentFragments};
 }
 
 // Recognize the game's cold-recomputable memoization structure, rather than
@@ -400,16 +455,15 @@ export function compileGameFile(source,options={}){
  let ast;
  try{ast=parse(source,parseOptions);}catch(error){throw invalid('parse',error.message,error);}
  const {declarations,semanticExports,speedAnchors,owners}=indexDeclarations(ast,source);
- const effects=initializationEffects(ast,declarations,owners);
+ const bindings={...baselineSymbols,...(speedAnchors.size===1?{levelSpeedCoefficient:[...speedAnchors][0]}:{}),
+  ...symbols,...Object.fromEntries(semanticExports)};
+ const {effects,independentFragments}=inspectModule(ast,declarations,owners,bindings);
  const sha256=createHash('sha256').update(source).digest('hex');
- const reviewed1235=sha256==='c4e35a6b70f5a0d812f8151885d56ae80996f2ad825b2881b3b0230feceb2ea1';
- const reviewed1236=sha256==='b7dab45ef9fc0292caaf1fe1964efaf5602287b2abbaaa39d6d696b6b7a57a26';
  const selected=new Set(),features={},diagnostics=[],resolved=[];
- for(const [feature,baseline] of Object.entries(featureSymbols)){
-  const anchor=feature==='levelSpeedCoefficient'&&speedAnchors.size===1?[...speedAnchors][0]:undefined;
-  const symbol=semanticExports.get(feature)??symbols[feature]??anchor??baseline;
+ for(const feature of Object.keys(featureSymbols)){
+  const symbol=bindings[feature];
   const fragmentTable=feature==='dungeonKeyFragmentRarityThresholds';
-  if(fragmentTable&&symbol===undefined&&(reviewed1235||reviewed1236||['1.0.1235','1.0.1236'].includes(sourceVersion))){
+  if(fragmentTable&&symbol===undefined&&independentFragments){
    features[feature]=false;resolved.push([feature,'null']);
    diagnostics.push({feature,code:'missingDeclaration',message:`missing mapping for ${feature}`});
    continue;
@@ -438,10 +492,6 @@ export function compileGameFile(source,options={}){
   try{
    collect(symbol);
    for(const effect of effects){
-    // The reviewed browser startup enables placeholder items after connecting.
-    // The extracted rules keep the original offline default, which rejects invalid IDs.
-    if(reviewed1235&&effect.name==='uQ'&&effect.fn?.id?.name==='QQo'&&effect.start===144955)continue;
-    if(reviewed1236&&effect.name==='PV'&&effect.fn?.id?.name==='soe'&&effect.start===145656)continue;
     if(declarations.get(effect.name).some(entry=>closure.has(entry))&&!closure.has(effect.owner)&&
      !lazyMemoWrite(effect,closure,declarations,owners)){
      const error=new Error(`omitted initialization writes ${effect.name} at ${effect.start} (initializer ${effect.owner?.start??'statement'})`);
